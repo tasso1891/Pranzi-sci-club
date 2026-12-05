@@ -257,7 +257,7 @@
   <div class="stats" id="statsBox">
     <div class="stat"><div class="num" id="statPasti">0</div><div class="lbl">pasti totali</div></div>
     <div class="stat"><div class="num" id="statPagato">€0</div><div class="lbl">incassato</div></div>
-    <div class="stat"><div class="num" id="statDaSistemare">0</div><div class="lbl">da sistemare</div></div>
+    <div class="stat" id="statDsBox" style="cursor:pointer;"><div class="num" id="statDaSistemare">0</div><div class="lbl">da sistemare ›</div></div>
   </div>
 </header>
 
@@ -276,6 +276,13 @@
   </div>
 </div>
 
+<div id="dsOverlay" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(15,27,61,.6); align-items:center; justify-content:center; padding:18px;">
+  <div style="background:#fff; border-radius:18px; padding:20px; width:100%; max-width:380px; max-height:88vh; overflow:auto;">
+    <h2 style="margin:0 0 10px; color:var(--blue-dark); font-size:20px;">Da sistemare</h2>
+    <div id="dsList"></div>
+    <button id="dsNo" style="width:100%; margin-top:14px; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Chiudi</button>
+  </div>
+</div>
 <div id="mlOverlay" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(15,27,61,.6); align-items:center; justify-content:center; padding:18px;">
   <div style="background:#fff; border-radius:18px; padding:20px; width:100%; max-width:380px; max-height:88vh; overflow:auto;">
     <h2 style="margin:0 0 10px; color:var(--blue-dark); font-size:20px;">✉️ Manda la mail</h2>
@@ -3347,6 +3354,15 @@ async function mlInvia(){
   }catch(e){ mlMsg("Non riesco a collegarmi: controlla la connessione.", true); }
   b.disabled = false;
 }
+function dsMostra(){
+  const el = document.getElementById("dsList");
+  const l = people.map(p=>({ p, st: personStatus(p) })).filter(x=>x.st.code==="PAGARE" || x.st.code==="RICARICARE")
+    .sort((a,b)=>(a.st.code===b.st.code ? 0 : a.st.code==="PAGARE" ? -1 : 1) || a.p.cognome.localeCompare(b.p.cognome) || a.p.nome.localeCompare(b.p.nome));
+  el.innerHTML = l.length ? l.map(x=>`<div style="padding:9px 0; border-bottom:1px solid var(--border);"><div style="display:flex; justify-content:space-between; gap:8px; align-items:center;"><b style="font-size:14px;">${skEsc(x.p.cognome + " " + x.p.nome)}</b><span style="font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; color:#fff; background:${x.st.code==="PAGARE" ? "#E5252A" : "#FF9500"}; white-space:nowrap;">${x.st.label}</span></div><div style="font-size:12px; color:var(--ink-soft); margin-top:3px;">${skEsc(x.st.detail)}</div></div>`).join("") : '<div style="font-size:14px; padding:6px 0;">Nessuno da sistemare 🎉</div>';
+  document.getElementById("dsOverlay").style.display = "flex";
+}
+document.getElementById("statDsBox").addEventListener("click", dsMostra);
+document.getElementById("dsNo").addEventListener("click", ()=>{ document.getElementById("dsOverlay").style.display = "none"; });
 document.getElementById("mlBtn").addEventListener("click", ()=>{ mlMsg(""); mlMostra(); document.getElementById("mlOverlay").style.display = "flex"; });
 document.getElementById("mlNo").addEventListener("click", ()=>{ document.getElementById("mlOverlay").style.display = "none"; });
 document.getElementById("mlSi").addEventListener("click", mlInvia);
