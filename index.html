@@ -177,6 +177,7 @@
   .sk-card{ background:var(--card); border-radius:14px; margin:0 0 8px; overflow:hidden; }
   .sk-head{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; background:none; border:none; text-align:left; cursor:pointer; font:inherit; color:inherit; }
   .sk-name{ font-weight:800; font-size:15px; color:var(--ink); }
+  .sk-dot.or{ background:#FF9500; }
   .sk-dot{ display:inline-block; width:10px; height:10px; border-radius:50%; background:#E5252A; margin-left:7px; vertical-align:middle; }
   .sk-sub{ font-size:12.5px; color:var(--ink-soft); margin-top:2px; }
   .sk-body{ padding:0 14px 14px; border-top:1px solid var(--border); }
@@ -1620,9 +1621,9 @@ function skSpostaSigla(x){
   if(!flex.toUpperCase().split(/\s+/).includes(sigla.toUpperCase())) x.scarpDurezza = (flex + " " + sigla).trim();
   return true;
 }
-function skIncompleta(x){
-  return SK_FIELDS.some(f=>!String(x[f[0]] == null ? "" : x[f[0]]).trim());
-}
+function skVuoto(x,k){ return !String(x[k] == null ? "" : x[k]).trim(); }
+// rosso: manca qualche campo (obiettivo escluso); arancione: manca l'obiettivo
+function skIncompleta(x){ return SK_FIELDS.some(f=>f[0] !== "obiettivo" && skVuoto(x,f[0])); }
 function skSummary(x){
   const a = [];
   if(x.scarpMisura) a.push(x.scarpMisura + " mm");
@@ -1667,7 +1668,7 @@ function renderSchede(){
       body = '<div class="sk-body">' + SK_FIELDS.concat((x.sciModello || x.sciAltezza) ? SK_VECCHI : []).map(f=> f[2]==="area" ? `<label class="sk-lbl">${f[1]}</label><textarea class="sk-in" rows="4" data-id="${x.id}" data-f="${f[0]}" placeholder="Scrivi qui l'obiettivo del ragazzo…" style="resize:vertical;">${skEsc(x[f[0]])}</textarea>` : `<label class="sk-lbl">${f[1]}</label><input class="sk-in" data-id="${x.id}" data-f="${f[0]}" inputmode="${f[2]}" value="${skEsc(x[f[0]])}">`).join("")
         + `<button class="reset-btn sk-del" data-del="${x.id}">${skDelPending===x.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina scheda"}</button></div>`;
     }
-    return `<div class="sk-card"><button class="sk-head" data-open="${x.id}"><div><div class="sk-name">${skEsc(x.nome)}${skIncompleta(x) ? '<span class="sk-dot" title="Campi da compilare"></span>' : ""}</div><div class="sk-sub">${skEsc(skSummary(x))}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
+    return `<div class="sk-card"><button class="sk-head" data-open="${x.id}"><div><div class="sk-name">${skEsc(x.nome)}${skIncompleta(x) ? '<span class="sk-dot" title="Campi da compilare"></span>' : ""}${skVuoto(x,"obiettivo") ? '<span class="sk-dot or" title="Manca l\'obiettivo"></span>' : ""}</div><div class="sk-sub">${skEsc(skSummary(x))}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
   }).join("");
 }
 document.getElementById("skList").addEventListener("click", e=>{
