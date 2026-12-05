@@ -177,6 +177,7 @@
   .sk-card{ background:var(--card); border-radius:14px; margin:0 0 8px; overflow:hidden; }
   .sk-head{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; background:none; border:none; text-align:left; cursor:pointer; font:inherit; color:inherit; }
   .sk-name{ font-weight:800; font-size:15px; color:var(--ink); }
+  .sk-dot{ display:inline-block; width:10px; height:10px; border-radius:50%; background:#E5252A; margin-left:7px; vertical-align:middle; }
   .sk-sub{ font-size:12.5px; color:var(--ink-soft); margin-top:2px; }
   .sk-body{ padding:0 14px 14px; border-top:1px solid var(--border); }
   .sk-lbl{ display:block; font-size:11.5px; font-weight:700; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.3px; margin:12px 0 4px; }
@@ -1597,7 +1598,7 @@ function skEsc(x){ return String(x==null?"":x).replace(/[&<>"']/g, c=>({"&":"&am
 const SK_FIELDS = [
   ["scarpMisura","Scarponi · misura (mm)","decimal"],
   ["scarpModello","Scarponi · modello","text"],
-  ["scarpDurezza","Scarponi · durezza (flex)","decimal"],
+  ["scarpDurezza","Scarponi · flex (anche lettere, es. 70 XJ)","text"],
   ["slalomModello","Sci slalom · modello","text"],
   ["slalomLunghezza","Sci slalom · lunghezza (cm)","decimal"],
   ["giganteModello","Sci gigante · modello","text"],
@@ -1609,6 +1610,19 @@ const SK_VECCHI = [
   ["sciModello","Sci · modello (campo precedente)","text"],
   ["sciAltezza","Sci · altezza (campo precedente, cm)","decimal"]
 ];
+// "Dalbello XJ": il nome resta nel modello, la sigla che segue passa nel flex
+function skSpostaSigla(x){
+  const m = String(x.scarpModello || "").trim().match(/^(\S+)\s+(.+)$/);
+  if(!m) return false;
+  const sigla = m[2].trim();
+  const flex = String(x.scarpDurezza || "").trim();
+  x.scarpModello = m[1];
+  if(!flex.toUpperCase().split(/\s+/).includes(sigla.toUpperCase())) x.scarpDurezza = (flex + " " + sigla).trim();
+  return true;
+}
+function skIncompleta(x){
+  return SK_FIELDS.some(f=>!String(x[f[0]] == null ? "" : x[f[0]]).trim());
+}
 function skSummary(x){
   const a = [];
   if(x.scarpMisura) a.push(x.scarpMisura + " mm");
@@ -1624,6 +1638,12 @@ function skMancanti(){
   return lkLista().filter(p=>!esistenti.has(lkChiave(p)));
 }
 function renderSchede(){
+  if(!vistaArchivio() && !appState.skSiglaSpostata){
+    appState.skSiglaSpostata = true;
+    let cambiato = false;
+    schedeLive().forEach(x=>{ if(skSpostaSigla(x)) cambiato = true; });
+    saveData();
+  }
   const mancanti = skMancanti(), bt = document.getElementById("skTutte");
   bt.style.display = mancanti.length ? "" : "none";
   bt.textContent = "👥 Crea la scheda di tutti gli atleti (" + mancanti.length + " mancanti)";
@@ -1647,7 +1667,7 @@ function renderSchede(){
       body = '<div class="sk-body">' + SK_FIELDS.concat((x.sciModello || x.sciAltezza) ? SK_VECCHI : []).map(f=> f[2]==="area" ? `<label class="sk-lbl">${f[1]}</label><textarea class="sk-in" rows="4" data-id="${x.id}" data-f="${f[0]}" placeholder="Scrivi qui l'obiettivo del ragazzo…" style="resize:vertical;">${skEsc(x[f[0]])}</textarea>` : `<label class="sk-lbl">${f[1]}</label><input class="sk-in" data-id="${x.id}" data-f="${f[0]}" inputmode="${f[2]}" value="${skEsc(x[f[0]])}">`).join("")
         + `<button class="reset-btn sk-del" data-del="${x.id}">${skDelPending===x.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina scheda"}</button></div>`;
     }
-    return `<div class="sk-card"><button class="sk-head" data-open="${x.id}"><div><div class="sk-name">${skEsc(x.nome)}</div><div class="sk-sub">${skEsc(skSummary(x))}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
+    return `<div class="sk-card"><button class="sk-head" data-open="${x.id}"><div><div class="sk-name">${skEsc(x.nome)}${skIncompleta(x) ? '<span class="sk-dot" title="Campi da compilare"></span>' : ""}</div><div class="sk-sub">${skEsc(skSummary(x))}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
   }).join("");
 }
 document.getElementById("skList").addEventListener("click", e=>{
@@ -1673,6 +1693,13 @@ document.getElementById("skList").addEventListener("input", e=>{
   if(!t.classList.contains("sk-in")) return;
   const x = schede().find(y=>y.id===t.dataset.id);
   if(x){ x[t.dataset.f] = t.value.trim(); saveData(); }
+});
+// uscendo dal campo modello scarpone, la sigla dopo il nome va nel flex
+document.getElementById("skList").addEventListener("change", e=>{
+  const t = e.target;
+  if(!t.classList.contains("sk-in") || t.dataset.f !== "scarpModello" || vistaArchivio()) return;
+  const x = schede().find(y=>y.id===t.dataset.id);
+  if(x && skSpostaSigla(x)){ saveData(); renderSchede(); }
 });
 document.getElementById("skGroups").addEventListener("click", e=>{
   const c = e.target.closest(".sr-chip"); if(!c) return;
