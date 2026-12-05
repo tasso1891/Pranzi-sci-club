@@ -21,6 +21,9 @@
   .logo-row img{ width:56px; height:56px; border-radius:50%; background:#fff; flex:none; box-shadow:0 2px 8px rgba(0,0,0,.25); }
   main{ padding:16px; max-width:560px; margin:0 auto; }
   .card{ background:#fff; border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:12px; }
+  .frat{ display:flex; gap:8px; margin-bottom:12px; }
+  .frat button{ flex:1; padding:12px 8px; border-radius:14px; border:2px solid var(--blue); background:#fff; color:var(--blue); font:inherit; font-weight:800; font-size:16px; cursor:pointer; }
+  .frat button.on{ background:var(--blue); color:#fff; }
   .name{ font-size:26px; font-weight:800; line-height:1.15; }
   .sub{ color:var(--soft); font-size:13px; margin-top:2px; }
   .acc{ width:100%; display:flex; align-items:center; gap:12px; background:#fff; border:1px solid var(--border); border-radius:16px; padding:16px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; margin-bottom:10px; box-shadow:0 2px 8px rgba(20,48,107,.07); }
@@ -172,6 +175,18 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
     else{
       const d = snap.data();
       const frag = document.createDocumentFragment();
+
+      // più figli: pulsanti per passare dall'uno all'altro
+      if(Array.isArray(d.fratelli) && d.fratelli.length > 1){
+        const fr = el("div", "frat");
+        d.fratelli.forEach(f=>{
+          if(!/^[A-Za-z0-9]{16,64}$/.test(String(f.t))) return;
+          const b = el("button", f.t===token ? "on" : "", String(f.n).toLowerCase().replace(/(^|\s)\S/g, x=>x.toUpperCase()));
+          b.addEventListener("click", ()=>{ if(f.t!==token) location.href = location.pathname + "?c=" + f.t; });
+          fr.append(b);
+        });
+        frag.append(fr);
+      }
 
       // nome del bambino
       const c0 = el("div", "card");

@@ -873,6 +873,18 @@ function lkToken(p, crea){
   if(!appState.link[k] && crea){ appState.link[k] = lkNuovoToken(); saveData(); }
   return appState.link[k] || "";
 }
+// fratelli: bambini che condividono un genitore in rubrica; il genitore passa dall'uno all'altro dalla stessa pagina
+function lkFratelli(p){
+  const mio = lkChiave(p), tutti = lkLista();
+  const nomi = new Set([mio]);
+  (appState.rubrica || []).forEach(c=>{
+    const b = rbBambini(c).map(x=>normNome(x));
+    if(b.includes(mio)) b.forEach(x=>nomi.add(x));
+  });
+  if(nomi.size < 2) return [];
+  const out = tutti.filter(q=>nomi.has(lkChiave(q)) && lkToken(q, false)).map(q=>({ n:q.nome, t:lkToken(q, false) }));
+  return out.length > 1 ? out : [];
+}
 // quello che vede il genitore: solo pranzi e versamenti (niente Ski room, nemmeno nel saldo)
 function riepilogoGenitori(p, stagione){
   const consumati = pastiConsumati(p), pagato = p.pagato || 0;
@@ -887,7 +899,7 @@ function riepilogoGenitori(p, stagione){
   const prima = Math.max(0, pagato - vers.reduce((t,v)=>t+v.eur, 0));
   if(prima) vers.push({ d:"", eur:prima });
   const giorni = Object.keys(p.attendance||{}).filter(d=>p.attendance[d]===1).sort().reverse();
-  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, giorni, partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || "") };
+  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, giorni, partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || ""), fratelli: lkFratelli(p) };
 }
 let lkPubInCorso = false, lkPubRichiesta = false;
 async function pubblicaGenitori(){
