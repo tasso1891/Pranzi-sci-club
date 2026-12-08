@@ -1786,10 +1786,17 @@ function trAbbina(testo){
   const STOP = new Set(["SCL","PAPA","MAMMA","MAMMY","PAPY","DI","DA","E","IL","LA","SI","SÌ","NO","VOTI","VOTO","VOTE","VOTES"]);
   const parole = t=>normNome(t).replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(w=>w.length>1 && !STOP.has(w) && !/^\d+$/.test(w));
   const bambini = trBambini().map(p=>({ nm:p.cognome + " " + p.nome, w:parole(p.cognome + " " + p.nome), k:normNome(p.cognome + " " + p.nome) }));
-  const contatti = (appState.rubrica || []).map(c=>({ w:parole(c.nome), b:rbBambini(c).map(normNome) })).filter(c=>c.w.length && c.b.length);
+  const contatti = (appState.rubrica || []).map(c=>({ w:parole(c.nome), t:rbChiaveTel(c.tel), b:rbBambini(c).map(normNome) })).filter(c=>(c.w.length || c.t) && c.b.length);
   const trovati = new Set(), nonTrovati = [];
   String(testo || "").split(/[\n;,]+/).map(r=>r.replace(/^[\s\-•*·✓✔☑️\d.)]+/, "").trim()).filter(Boolean).forEach(riga=>{
-    const w = parole(riga); if(!w.length) return;
+    const w = parole(riga), cifre = rbChiaveTel(riga);
+    if(cifre.length >= 8){
+      const gt = contatti.filter(c=>c.t && (c.t===cifre || c.t.endsWith(cifre.slice(-9)) && cifre.length>=9));
+      const ft = new Set(); gt.forEach(c=>c.b.forEach(k=>ft.add(k)));
+      const bt = bambini.filter(b=>ft.has(b.k));
+      if(bt.length){ bt.forEach(b=>trovati.add(b.nm)); return; }
+    }
+    if(!w.length){ nonTrovati.push(riga); return; }
     const sub = (a,b)=>a.every(x=>b.includes(x));
     // 1) è il nome di un bambino (tutte le parole dell'elenco sono nel nome, o viceversa)
     let m = bambini.filter(b=>sub(w, b.w) || (b.w.length>1 && sub(b.w, w)));
@@ -1826,6 +1833,18 @@ async function trPreparaImmagine(file){
   g.putImageData(im, 0, 0);
   return c;
 }
+// dal testo letto tengo solo le righe con un nome o un numero di telefono
+function trSoloNomiNumeri(testo){
+  const SCARTA = /\b(voti|voto|votato|votare|sondaggio|visualizza|vedi|vengo|vengono|non|chiudi|indietro|messaggio|ieri|oggi|invia|rispondi|totale|opzione|seleziona|una sola|risposta)\b/i;
+  return String(testo || "").split(/\n+/).map(x=>x.replace(/[|_=<>«»~^]/g, " ").replace(/\s+/g, " ").trim()).filter(x=>{
+    if(!x || /^\d{1,2}[:.]\d{2}$/.test(x)) return false;
+    const cifre = x.replace(/\D/g, "");
+    if(cifre.length >= 8 && cifre.length <= 14 && !/\d{1,2}:\d{2}/.test(x)) return true;       // numero di telefono
+    if(SCARTA.test(x) || /\d/.test(x)) return false;
+    const parole = x.split(" ").filter(w=>/[A-Za-zÀ-ÿ]{2,}/.test(w));
+    return parole.length >= 1 && parole.length <= 4 && x.replace(/[^A-Za-zÀ-ÿ]/g, "").length >= 3;   // nome
+  });
+}
 async function trLeggiScreenshot(file){
   const msg = document.getElementById("trOcrMsg"), txt = document.getElementById("trIncollaTxt");
   if(!file || !msg || !txt) return;
@@ -1834,7 +1853,7 @@ async function trLeggiScreenshot(file){
     await trCaricaOcr();
     const img = await trPreparaImmagine(file);
     const r = await window.Tesseract.recognize(img, "ita");
-    const righe = String(r.data.text || "").split(/\n+/).map(x=>x.trim()).filter(x=>x.length>2);
+    const righe = trSoloNomiNumeri(r.data.text);
     txt.value = (txt.value ? txt.value.replace(/\s+$/, "") + "\n" : "") + righe.join("\n");
     msg.textContent = righe.length ? "Letto: controlla i nomi qui sopra, correggi se serve e tocca “Spunta”." : "Non ho trovato testo: prova con uno screenshot più grande o scrivi i nomi a mano.";
   }catch(e){ msg.textContent = "Non riuscito: " + ((e && e.message) || e); }
