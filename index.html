@@ -1852,10 +1852,17 @@ async function trLeggiScreenshot(file){
     msg.textContent = "Leggo lo screenshot… (può volerci un minuto la prima volta)";
     await trCaricaOcr();
     const img = await trPreparaImmagine(file);
-    const r = await window.Tesseract.recognize(img, "ita");
-    const righe = trSoloNomiNumeri(r.data.text);
+    const r = await window.Tesseract.recognize(img, "ita", { logger: m=>{
+      const st = { "loading tesseract core":"Preparo il lettore…", "loading language traineddata":"Scarico la lingua italiana…", "initializing api":"Preparo il lettore…", "recognizing text":"Leggo il testo…" }[m.status];
+      if(st) msg.textContent = st + (m.status==="recognizing text" && m.progress ? " " + Math.round(m.progress*100) + "%" : "");
+    } });
+    const grezze = String(r.data.text || "").split(/\n+/).map(x=>x.trim()).filter(x=>x.length>2);
+    let righe = trSoloNomiNumeri(r.data.text), tutto = false;
+    if(!righe.length && grezze.length){ righe = grezze; tutto = true; }
     txt.value = (txt.value ? txt.value.replace(/\s+$/, "") + "\n" : "") + righe.join("\n");
-    msg.textContent = righe.length ? "Letto: controlla i nomi qui sopra, correggi se serve e tocca “Spunta”." : "Non ho trovato testo: prova con uno screenshot più grande o scrivi i nomi a mano.";
+    msg.textContent = !grezze.length ? "Ho aperto lo screenshot ma non ho letto nessun testo (scritte troppo piccole?). Prova a ingrandirlo o ritagliare solo i nomi."
+      : tutto ? "Non ho distinto i nomi: ho scritto tutto quello che ho letto. Cancella le righe che non servono e tocca “Spunta”."
+      : "Letto " + righe.length + " righe: controlla i nomi qui sopra, correggi se serve e tocca “Spunta”.";
   }catch(e){ msg.textContent = "Non riuscito: " + ((e && e.message) || e); }
 }
 document.getElementById("trList").addEventListener("change", e=>{ if(e.target.id==="trImg"){ const f = e.target.files && e.target.files[0]; e.target.value = ""; trLeggiScreenshot(f); e.stopPropagation(); } }, true);
