@@ -1803,6 +1803,48 @@ function trAbbina(testo){
   });
   return { trovati:[...trovati], nonTrovati };
 }
+// legge i nomi da uno screenshot (OCR nel telefono, serve internet la prima volta)
+function trCaricaOcr(){
+  return new Promise((ok, ko)=>{
+    if(window.Tesseract) return ok();
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    sc.onload = ()=>ok(); sc.onerror = ()=>ko(new Error("serve internet per leggere lo screenshot"));
+    document.head.appendChild(sc);
+  });
+}
+async function trPreparaImmagine(file){
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(2.5, Math.max(1, 1800 / Math.max(bmp.width, 1)));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext("2d"); g.drawImage(bmp, 0, 0, c.width, c.height);
+  const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  let somma = 0;
+  for(let i=0;i<d.length;i+=4){ const l = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]; d[i]=d[i+1]=d[i+2]=l; somma += l; }
+  const scuro = somma / (d.length/4) < 110;   // tema scuro: inverto per avere testo nero su bianco
+  if(scuro) for(let i=0;i<d.length;i+=4){ d[i]=d[i+1]=d[i+2]=255-d[i]; }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+async function trLeggiScreenshot(file){
+  const msg = document.getElementById("trOcrMsg"), txt = document.getElementById("trIncollaTxt");
+  if(!file || !msg || !txt) return;
+  try{
+    msg.textContent = "Leggo lo screenshot… (può volerci un minuto la prima volta)";
+    await trCaricaOcr();
+    const img = await trPreparaImmagine(file);
+    const r = await window.Tesseract.recognize(img, "ita");
+    const righe = String(r.data.text || "").split(/\n+/).map(x=>x.trim()).filter(x=>x.length>2);
+    txt.value = (txt.value ? txt.value.replace(/\s+$/, "") + "\n" : "") + righe.join("\n");
+    msg.textContent = righe.length ? "Letto: controlla i nomi qui sopra, correggi se serve e tocca “Spunta”." : "Non ho trovato testo: prova con uno screenshot più grande o scrivi i nomi a mano.";
+  }catch(e){ msg.textContent = "Non riuscito: " + ((e && e.message) || e); }
+}
+document.getElementById("trList").addEventListener("change", e=>{ if(e.target.id==="trImg"){ const f = e.target.files && e.target.files[0]; e.target.value = ""; trLeggiScreenshot(f); e.stopPropagation(); } }, true);
+document.getElementById("trList").addEventListener("paste", e=>{
+  if(e.target.id!=="trIncollaTxt") return;
+  const it = Array.from((e.clipboardData && e.clipboardData.items) || []).find(x=>x.type && x.type.startsWith("image/"));
+  if(it){ e.preventDefault(); trLeggiScreenshot(it.getAsFile()); }
+});
 function renderTrasferte(){
   const el = document.getElementById("trList"), lista = trLista().slice().sort((a,b)=>(b.data||"").localeCompare(a.data||""));
   if(!lista.length){ el.innerHTML = '<div class="empty">Nessuna trasferta: tocca “+ Nuova trasferta”.</div>'; return; }
@@ -1822,7 +1864,7 @@ function renderTrasferte(){
         + (quota ? `<br>Raccolti ${trEuro(rac)}` + (costo ? ` su ${trEuro(costo)} · ${rac >= costo ? "coperto ✅" : "mancano " + trEuro(costo - rac)}` : "") : (costo ? `<br>Servono ${trEuro(costo)}` : ""))
         + '</div>'
         + `<button class="quick-day-btn" data-tincolla="${t.id}" style="width:100%; margin-bottom:8px;">📋 Incolla l'elenco di chi viene</button>`
-        + (trIncolla===t.id ? `<div style="margin-bottom:10px;"><textarea id="trIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><button class="quick-day-btn" data-tapplica="${t.id}" style="width:100%; margin-top:6px;">Spunta chi è nell'elenco</button></div>` : "")
+        + (trIncolla===t.id ? `<div style="margin-bottom:10px;"><textarea id="trIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><label class="quick-day-btn" style="display:block; width:100%; margin-top:6px; text-align:center; cursor:pointer;">🖼 Carica o incolla uno screenshot<input type="file" accept="image/*" id="trImg" style="display:none;"></label><div id="trOcrMsg" style="font-size:12.5px; color:var(--ink-soft); min-height:16px; margin-top:4px;"></div><button class="quick-day-btn" data-tapplica="${t.id}" style="width:100%; margin-top:6px;">Spunta chi è nell'elenco</button></div>` : "")
         + (trEsito ? `<div style="font-size:13px; line-height:1.5; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:#FFF8E1;">${trEsito}</div>` : "")
         + `<div style="display:flex; justify-content:flex-end; gap:22px; font-size:11.5px; font-weight:800; color:var(--ink-soft); padding:0 12px;"><span>VIENE</span><span>HA PAGATO</span></div>`
         + `<input class="sk-in" id="trCerca" placeholder="Cerca un bambino…" value="${skEsc(trCerca)}" style="margin:6px 0 8px;">`
