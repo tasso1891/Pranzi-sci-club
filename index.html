@@ -1766,7 +1766,7 @@ document.getElementById("tabSci").addEventListener("click", ()=>setTab("attrezza
 
 // ---------- TRASFERTE ----------
 // ogni trasferta: soldi che servono, quota a bambino (facoltativa) e spunta di chi ha già dato i soldi
-let trOpen = null, trCerca = "", trDelPending = null, trDelTimer = null;
+let trIncolla = null, trEsito = "", trOpen = null, trCerca = "", trDelPending = null, trDelTimer = null;
 function trLista(){ if(!appState.trasferte) appState.trasferte = []; return appState.trasferte.filter(t=>t.st === currentSeasonId); }
 function trNum(v){ const n = Number(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; }
 function trEuro(n){ return "€ " + (Math.round(n * 100) / 100).toString().replace(".", ","); }
@@ -1775,17 +1775,40 @@ function trSub(t){
   const n = (t.paganti || []).length, quota = trNum(t.quota), costo = trNum(t.costo);
   const a = [];
   if(t.data) a.push(new Date(t.data + "T00:00:00").toLocaleDateString("it-IT", { day:"numeric", month:"short" }));
+  if((t.vengono || []).length) a.push((t.vengono || []).length + " vengono");
   a.push(n + (n===1 ? " ha pagato" : " hanno pagato"));
   if(quota) a.push("raccolti " + trEuro(n * quota));
   if(costo) a.push("servono " + trEuro(costo));
   return a.join(" · ");
+}
+// abbina i nomi incollati ai bambini: per nome del bambino, oppure per genitore in rubrica (con i suoi figli)
+function trAbbina(testo){
+  const STOP = new Set(["SCL","PAPA","MAMMA","MAMMY","PAPY","DI","DA","E","IL","LA","SI","SÌ","NO","VOTI","VOTO","VOTE","VOTES"]);
+  const parole = t=>normNome(t).replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(w=>w.length>1 && !STOP.has(w) && !/^\d+$/.test(w));
+  const bambini = trBambini().map(p=>({ nm:p.cognome + " " + p.nome, w:parole(p.cognome + " " + p.nome), k:normNome(p.cognome + " " + p.nome) }));
+  const contatti = (appState.rubrica || []).map(c=>({ w:parole(c.nome), b:rbBambini(c).map(normNome) })).filter(c=>c.w.length && c.b.length);
+  const trovati = new Set(), nonTrovati = [];
+  String(testo || "").split(/[\n;,]+/).map(r=>r.replace(/^[\s\-•*·✓✔☑️\d.)]+/, "").trim()).filter(Boolean).forEach(riga=>{
+    const w = parole(riga); if(!w.length) return;
+    const sub = (a,b)=>a.every(x=>b.includes(x));
+    // 1) è il nome di un bambino (tutte le parole dell'elenco sono nel nome, o viceversa)
+    let m = bambini.filter(b=>sub(w, b.w) || (b.w.length>1 && sub(b.w, w)));
+    if(m.length===1){ trovati.add(m[0].nm); return; }
+    // 2) è un genitore in rubrica: si spuntano i suoi figli
+    const g = contatti.filter(c=>sub(w, c.w) || sub(c.w, w));
+    const figli = new Set(); g.forEach(c=>c.b.forEach(k=>figli.add(k)));
+    const ff = bambini.filter(b=>figli.has(b.k));
+    if(ff.length && g.length<=2){ ff.forEach(b=>trovati.add(b.nm)); return; }
+    nonTrovati.push(riga);
+  });
+  return { trovati:[...trovati], nonTrovati };
 }
 function renderTrasferte(){
   const el = document.getElementById("trList"), lista = trLista().slice().sort((a,b)=>(b.data||"").localeCompare(a.data||""));
   if(!lista.length){ el.innerHTML = '<div class="empty">Nessuna trasferta: tocca “+ Nuova trasferta”.</div>'; return; }
   const q = trCerca.trim().toUpperCase();
   el.innerHTML = lista.map(t=>{
-    const open = trOpen===t.id, pag = new Set((t.paganti || []).map(normNome));
+    const open = trOpen===t.id, pag = new Set((t.paganti || []).map(normNome)), vie = new Set((t.vengono || []).map(normNome));
     let body = "";
     if(open){
       const quota = trNum(t.quota), costo = trNum(t.costo), n = pag.size, rac = quota ? n * quota : 0;
@@ -1795,13 +1818,17 @@ function renderTrasferte(){
         + `<label class="sk-lbl">Data</label><input type="date" class="sk-in" data-tid="${t.id}" data-f="data" value="${skEsc(t.data)}">`
         + `<label class="sk-lbl">Soldi che servono per la trasferta (€)</label><input class="sk-in" data-tid="${t.id}" data-f="costo" inputmode="decimal" value="${skEsc(t.costo)}">`
         + `<label class="sk-lbl">Quota a bambino (€, facoltativa)</label><input class="sk-in" data-tid="${t.id}" data-f="quota" inputmode="decimal" value="${skEsc(t.quota)}">`
-        + `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">${n} ${n===1 ? "ha pagato" : "hanno pagato"} su ${trBambini().length}`
+        + `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Vengono: ${vie.size} · ${n} ${n===1 ? "ha pagato" : "hanno pagato"} (su ${trBambini().length} bambini)`
         + (quota ? `<br>Raccolti ${trEuro(rac)}` + (costo ? ` su ${trEuro(costo)} · ${rac >= costo ? "coperto ✅" : "mancano " + trEuro(costo - rac)}` : "") : (costo ? `<br>Servono ${trEuro(costo)}` : ""))
         + '</div>'
-        + `<input class="sk-in" id="trCerca" placeholder="Cerca un bambino…" value="${skEsc(trCerca)}" style="margin-bottom:8px;">`
+        + `<button class="quick-day-btn" data-tincolla="${t.id}" style="width:100%; margin-bottom:8px;">📋 Incolla l'elenco di chi viene</button>`
+        + (trIncolla===t.id ? `<div style="margin-bottom:10px;"><textarea id="trIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><button class="quick-day-btn" data-tapplica="${t.id}" style="width:100%; margin-top:6px;">Spunta chi è nell'elenco</button></div>` : "")
+        + (trEsito ? `<div style="font-size:13px; line-height:1.5; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:#FFF8E1;">${trEsito}</div>` : "")
+        + `<div style="display:flex; justify-content:flex-end; gap:22px; font-size:11.5px; font-weight:800; color:var(--ink-soft); padding:0 12px;"><span>VIENE</span><span>HA PAGATO</span></div>`
+        + `<input class="sk-in" id="trCerca" placeholder="Cerca un bambino…" value="${skEsc(trCerca)}" style="margin:6px 0 8px;">`
         + (bambini.length ? bambini.map(p=>{
-            const nm = p.cognome + " " + p.nome, on = pag.has(normNome(nm));
-            return `<label class="bk-row" style="cursor:pointer;"><span style="font-weight:${on ? 800 : 600};">${skEsc(nm)}</span><input type="checkbox" data-tpag="${t.id}" data-n="${skEsc(nm)}" ${on ? "checked" : ""} style="width:24px; height:24px;"></label>`;
+            const nm = p.cognome + " " + p.nome, on = pag.has(normNome(nm)), vi = vie.has(normNome(nm));
+            return `<div class="bk-row"><span style="font-weight:${vi || on ? 800 : 600};">${skEsc(nm)}</span><span style="display:flex; gap:34px; padding-right:14px;"><input type="checkbox" data-tvie="${t.id}" data-n="${skEsc(nm)}" ${vi ? "checked" : ""} style="width:24px; height:24px;"><input type="checkbox" data-tpag="${t.id}" data-n="${skEsc(nm)}" ${on ? "checked" : ""} style="width:24px; height:24px;"></span></div>`;
           }).join("") : '<div style="font-size:13px; color:var(--ink-soft);">Nessun bambino trovato.</div>')
         + `<button class="reset-btn sk-del" data-tdel="${t.id}" style="margin-top:12px;">${trDelPending===t.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina trasferta"}</button></div>`;
     }
@@ -1824,13 +1851,33 @@ document.getElementById("trList").addEventListener("click", e=>{
     }
     return;
   }
+  const inc = e.target.closest("[data-tincolla]");
+  if(inc){ trIncolla = trIncolla===inc.dataset.tincolla ? null : inc.dataset.tincolla; trEsito = ""; renderTrasferte(); return; }
+  const ap = e.target.closest("[data-tapplica]");
+  if(ap){
+    if(vistaArchivio()) return;
+    const x = trLista().find(y=>y.id===ap.dataset.tapplica), txt = (document.getElementById("trIncollaTxt") || {}).value || "";
+    if(!x) return;
+    const r = trAbbina(txt);
+    const set = new Set((x.vengono || []).map(normNome));
+    r.trovati.forEach(nm=>set.add(normNome(nm)));
+    x.vengono = trBambini().map(p=>p.cognome + " " + p.nome).filter(nm=>set.has(normNome(nm)));
+    trEsito = "✅ Spuntati " + r.trovati.length + " bambini" + (r.nonTrovati.length ? ".<br><b>Non riconosciuti (" + r.nonTrovati.length + "):</b> " + r.nonTrovati.map(skEsc).join(", ") + "<br>Spuntali a mano nell'elenco qui sotto." : ".");
+    trIncolla = null; saveData(); renderTrasferte(); return;
+  }
   const op = e.target.closest("[data-topen]");
-  if(op){ trOpen = trOpen===op.dataset.topen ? null : op.dataset.topen; trDelPending = null; trCerca = ""; renderTrasferte(); }
+  if(op){ trOpen = trOpen===op.dataset.topen ? null : op.dataset.topen; trDelPending = null; trCerca = ""; trIncolla = null; trEsito = ""; renderTrasferte(); }
 });
 document.getElementById("trList").addEventListener("change", e=>{
   const t = e.target;
   if(vistaArchivio()){ renderTrasferte(); return; }
-  if(t.dataset.tpag){
+  if(t.dataset.tvie){
+    const x = trLista().find(y=>y.id===t.dataset.tvie); if(!x) return;
+    const k = normNome(t.dataset.n);
+    x.vengono = (x.vengono || []).filter(n=>normNome(n)!==k);
+    if(t.checked) x.vengono.push(t.dataset.n);
+    saveData(); renderTrasferte();
+  } else if(t.dataset.tpag){
     const x = trLista().find(y=>y.id===t.dataset.tpag); if(!x) return;
     const k = normNome(t.dataset.n);
     x.paganti = (x.paganti || []).filter(n=>normNome(n)!==k);
@@ -1858,7 +1905,7 @@ document.getElementById("trAddSave").addEventListener("click", ()=>{
   err.classList.remove("show");
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
   if(!appState.trasferte) appState.trasferte = [];
-  appState.trasferte.push({ id, st: currentSeasonId, nome, data:"", costo:"", quota:"", paganti:[] });
+  appState.trasferte.push({ id, st: currentSeasonId, nome, data:"", costo:"", quota:"", vengono:[], paganti:[] });
   inp.value = ""; document.getElementById("trAddForm").classList.remove("open");
   trOpen = id; trCerca = ""; saveData(); renderTrasferte();
 });
