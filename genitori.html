@@ -205,6 +205,12 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
       if(!d.versamenti.length) r2.append(el("div", "vuoto", "Nessun versamento registrato."));
       d.versamenti.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); r2.append(r); });
       pPranzi.append(r2);
+      const acc = Array.isArray(d.accGare) ? d.accGare : [];
+      const rA = el("div", "card"); rA.append(el("h2", "", "💳 Acconto gare"));
+      if(!acc.length) rA.append(el("div", "vuoto", "Nessun acconto gare registrato."));
+      else { const tt = el("div", "row"); tt.append(el("span", "", "Totale versato"), el("b", "", "€ " + acc.reduce((x,v)=>x+(Number(v.eur)||0), 0))); rA.append(tt); }
+      acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); rA.append(r); });
+      pPranzi.append(rA);
       const r3 = el("div", "card"); r3.append(el("h2", "", "Giorni in cui ha mangiato (" + d.giorni.length + ")"));
       if(!d.giorni.length) r3.append(el("div", "vuoto", "Nessun pasto registrato."));
       d.giorni.forEach(g=>{ const r = el("div", "row"); r.append(el("span", "", data(g)), el("span", "", "€ " + d.prezzo)); r3.append(r); });

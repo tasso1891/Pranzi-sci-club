@@ -913,7 +913,7 @@ function riepilogoGenitori(p, stagione){
   const prima = Math.max(0, pagato - vers.reduce((t,v)=>t+v.eur, 0));
   if(prima) vers.push({ d:"", eur:prima });
   const giorni = Object.keys(p.attendance||{}).filter(d=>p.attendance[d]===1).sort().reverse();
-  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, giorni, partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || ""), fratelli: lkFratelli(p) };
+  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, accGare:(p.accGare||[]).slice().sort((a,b)=> a.d < b.d ? 1 : a.d > b.d ? -1 : 0).map(v=>({ d:v.d, eur:Number(v.eur)||0 })), giorni, partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || ""), fratelli: lkFratelli(p) };
 }
 let lkPubInCorso = false, lkPubRichiesta = false;
 async function pubblicaGenitori(){
@@ -1150,7 +1150,7 @@ function pianoNuovaStagione(label){
 }
 function atletiNuovaStagione(piano){
   return piano.restano.map(p=>{
-    const n = { id:p.id, cognome:p.cognome, nome:p.nome, attendance:{}, pagato:0, versamenti:[], skiLog:[] };
+    const n = { id:p.id, cognome:p.cognome, nome:p.nome, attendance:{}, pagato:0, versamenti:[], accGare:[], skiLog:[] };
     const a = annoDi(p); if(a) n.anno = a;
     if(p.gruppo) n.gruppo = p.gruppo;
     return n;
@@ -1252,6 +1252,21 @@ function versamentiHtmlFor(p){
   if(!vers.length && !senzaData) h += `<div class="no-days">Nessun versamento registrato.</div>`;
   h += vers.map(v=>`<div class="present-day-row"><span class="lbl">${fmtFull(v.d)} · €${v.eur}</span><button class="rm" data-vrm="${p.id}|${v.id}" title="Elimina versamento">✕</button></div>`).join("");
   if(senzaData) h += `<div class="present-day-row"><span class="lbl">Versato prima (senza data)</span><span style="display:flex; align-items:center; gap:4px;">€<input type="number" inputmode="decimal" value="${senzaData}" data-vleg="${p.id}" style="width:72px; padding:6px; border:1px solid var(--border); border-radius:8px; font-size:14px;"></span></div>`;
+  return h + `</div>`;
+}
+// acconto gare: registro a parte, non tocca il saldo dei pranzi
+function accGareHtmlFor(p){
+  const l = (p.accGare||[]).slice().sort((a,b)=> a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+  const tot = l.reduce((t,v)=>t+(Number(v.eur)||0), 0);
+  let h = `<div class="present-days" style="margin-top:12px;"><div class="present-days-title">💳 Acconto gare · totale €${tot}</div>`;
+  h += `<div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:8px 0;">
+      <span style="font-weight:700;">€</span>
+      <input type="number" inputmode="decimal" id="aImp-${p.id}" value="" placeholder="importo" style="width:78px; padding:8px; border:1px solid var(--border); border-radius:10px; font-size:14px;">
+      <input type="date" id="aData-${p.id}" value="${todayISO(0)}" style="flex:1; min-width:130px; padding:8px; border:1px solid var(--border); border-radius:10px; font-size:14px;">
+      <button class="quick-day-btn" data-aadd="${p.id}">＋ Aggiungi</button>
+    </div>`;
+  if(!l.length) h += `<div class="no-days">Nessun acconto gare registrato.</div>`;
+  h += l.map(v=>`<div class="present-day-row"><span class="lbl">${fmtFull(v.d)} · €${v.eur}</span><button class="rm" data-arm="${p.id}|${v.id}" title="Elimina acconto">✕</button></div>`).join("");
   return h + `</div>`;
 }
 function updatePagato(id, val){
@@ -1374,6 +1389,7 @@ function renderPeopleList(){
         <div class="card-body ${isOpen?"open":""}">
           <div class="status-banner ${st.code}">${st.detail}</div>
           ${versamentiHtmlFor(p)}
+          ${accGareHtmlFor(p)}
           ${atletaHtmlFor(p)}
           <button class="delete-btn ${deletePendingId===p.id?"confirm":""}" data-delete="${p.id}">${deletePendingId===p.id ? "⚠️ Tocca di nuovo per confermare" : "🗑 Cancella persona"}</button>
           ${presentDaysHtml}
@@ -1419,6 +1435,25 @@ function renderPeopleList(){
     if(!p.versamenti) p.versamenti = [];
     p.versamenti.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2,6), d, eur });
     p.pagato = (p.pagato||0) + eur;
+    saveData(); render();
+  }));
+  container.querySelectorAll("[data-aadd]").forEach(b=>b.addEventListener("click", ()=>{
+    const id = Number(b.dataset.aadd), p = people.find(x=>x.id===id);
+    if(!p) return;
+    const eur = Number(String(document.getElementById("aImp-" + id).value).replace(",", "."));
+    const d = document.getElementById("aData-" + id).value || todayISO(0);
+    if(!(eur>0)){ alert("Scrivi un importo valido."); return; }
+    if(!p.accGare) p.accGare = [];
+    p.accGare.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2,6), d, eur });
+    saveData(); render();
+  }));
+  container.querySelectorAll("[data-arm]").forEach(b=>b.addEventListener("click", ()=>{
+    const [pid, vid] = b.dataset.arm.split("|");
+    const p = people.find(x=>x.id===Number(pid));
+    const v = p && (p.accGare||[]).find(x=>x.id===vid);
+    if(!v) return;
+    if(!confirm("Eliminare l'acconto gare di €" + v.eur + " del " + fmtFull(v.d) + "?")) return;
+    p.accGare = p.accGare.filter(x=>x.id!==vid);
     saveData(); render();
   }));
   container.querySelectorAll("[data-vrm]").forEach(b=>b.addEventListener("click", ()=>{
@@ -3727,6 +3762,16 @@ function mergeState(b, l, r){
             else if(rx && JSON.stringify(x)!==JSON.stringify(bx)) Object.assign(rx, x);
           });
           bv.forEach(x=>{ if(!lv.some(y=>y.id===x.id)) rp.versamenti = rp.versamenti.filter(y=>y.id!==x.id); });
+        } }
+      { const bv = bp.accGare||[], lv = lp.accGare||[];
+        if(lv.length || bv.length){
+          rp.accGare = rp.accGare||[];
+          lv.forEach(x=>{
+            const bx = bv.find(y=>y.id===x.id), rx = rp.accGare.find(y=>y.id===x.id);
+            if(!bx){ if(!rx) rp.accGare.push(x); }
+            else if(rx && JSON.stringify(x)!==JSON.stringify(bx)) Object.assign(rx, x);
+          });
+          bv.forEach(x=>{ if(!lv.some(y=>y.id===x.id)) rp.accGare = rp.accGare.filter(y=>y.id!==x.id); });
         } }
       rp.pagato = Math.max(0, (rp.pagato||0) + ((lp.pagato||0) - (bp.pagato||0)));
       { const bl = bp.skiLog||[], ll = lp.skiLog||[];
