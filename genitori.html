@@ -64,6 +64,11 @@
   #pdfov .bar button{ background:rgba(255,255,255,.15); border:none; color:#fff; border-radius:10px; width:38px; height:38px; font-size:20px; }
   #pdfov .bar div{ flex:1; min-width:0; font-weight:800; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #pdfpag{ position:absolute; top:calc(56px + env(safe-area-inset-top)); bottom:0; left:0; right:0; overflow:auto; -webkit-overflow-scrolling:touch; padding:8px; }
+  .tgl{ display:flex; width:100%; justify-content:space-between; align-items:center; background:none; border:none; padding:0; font:inherit; font-size:13px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--soft); cursor:pointer; text-align:left; }
+  .tgl .chev{ transition:transform .2s; }
+  .tgl-list{ display:none; margin-top:8px; }
+  .card.aperto .tgl-list{ display:block; }
+  .card.aperto .tgl .chev{ transform:rotate(180deg); }
   .foot{ text-align:center; color:var(--soft); font-size:12px; margin:14px 0 24px; }
 </style>
 </head>
@@ -205,17 +210,26 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
       if(!d.versamenti.length) r2.append(el("div", "vuoto", "Nessun versamento registrato."));
       d.versamenti.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); r2.append(r); });
       pPranzi.append(r2);
-      const acc = Array.isArray(d.accGare) ? d.accGare : [];
-      const rA = el("div", "card"); rA.append(el("h2", "", "💳 Acconto gare"));
-      if(!acc.length) rA.append(el("div", "vuoto", "Nessun acconto gare registrato."));
-      else { const tt = el("div", "row"); tt.append(el("span", "", "Totale versato"), el("b", "", "€ " + acc.reduce((x,v)=>x+(Number(v.eur)||0), 0))); rA.append(tt); }
-      acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); rA.append(r); });
-      pPranzi.append(rA);
-      const r3 = el("div", "card"); r3.append(el("h2", "", "Giorni in cui ha mangiato (" + d.giorni.length + ")"));
-      if(!d.giorni.length) r3.append(el("div", "vuoto", "Nessun pasto registrato."));
-      d.giorni.forEach(g=>{ const r = el("div", "row"); r.append(el("span", "", data(g)), el("span", "", "€ " + d.prezzo)); r3.append(r); });
+      // giorni in cui ha mangiato: si apre toccando il titolo
+      const r3 = el("div", "card");
+      const h3 = el("button", "tgl"); h3.append(el("span", "", "Giorni in cui ha mangiato (" + d.giorni.length + ")"), el("span", "chev", "⌄"));
+      const l3 = el("div", "tgl-list");
+      if(!d.giorni.length) l3.append(el("div", "vuoto", "Nessun pasto registrato."));
+      d.giorni.forEach(g=>{ const r = el("div", "row"); r.append(el("span", "", data(g)), el("span", "", "€ " + d.prezzo)); l3.append(r); });
+      h3.addEventListener("click", ()=>{ const ap = r3.classList.toggle("aperto"); h3.setAttribute("aria-expanded", ap ? "true" : "false"); });
+      r3.append(h3, l3);
       pPranzi.append(r3);
       sezione("🍽️", "Pranzi", pPranzi).forEach(x=>frag.append(x));
+
+      // ACCONTO GARE: scheda a parte, visibile subito nella home
+      { const acc = Array.isArray(d.accGare) ? d.accGare : [], pAcc = el("div"), cA = el("div", "card");
+        const tot = acc.reduce((x,v)=>x+(Number(v.eur)||0), 0);
+        const tl = el("div", "tiles"), tile = el("div", "tile"); tile.append(el("b", "", "€ " + tot), el("span", "", "versati per le gare")); tl.append(tile);
+        cA.append(tl);
+        if(!acc.length) cA.append(el("div", "vuoto", "Nessun acconto gare registrato."));
+        acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); cA.append(r); });
+        pAcc.append(cA);
+        sezione("💳", "Acconto gare", pAcc).forEach(x=>frag.append(x)); }
 
       // GARE: prossima gara e calendario completo
       const pGare = el("div");
