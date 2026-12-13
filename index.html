@@ -415,7 +415,7 @@
     <div style="font-size:19px; font-weight:800; color:var(--blue-dark);">Link genitori</div>
     <button id="lkClose" style="background:var(--border); border:none; border-radius:999px; width:32px; height:32px; font-size:16px;">✕</button>
   </div>
-  <div style="font-size:13px; color:var(--ink-soft); line-height:1.5;">Ogni bambino ha un link personale: il genitore lo apre dal telefono, senza password, e vede solo i dati del suo bambino: pranzi e versamenti, calendario gare, ordini di partenza, classifiche e obiettivo (non lo Ski room). Il link si aggiorna da solo a ogni modifica. Mandalo solo al genitore giusto.</div>
+  <div style="font-size:13px; color:var(--ink-soft); line-height:1.5;">Ogni bambino ha un link personale: il genitore lo apre dal telefono, senza password, e vede solo i dati del suo bambino: pranzi e versamenti, calendario gare, ordini di partenza, classifiche e obiettivo (lo Ski room solo se premi “Mostra ai genitori” nel Registro). Il link si aggiorna da solo a ogni modifica. Mandalo solo al genitore giusto.</div>
   <button class="bk-btn" id="lkTutti">🔗 Crea i link mancanti</button>
   <button class="bk-btn sec" id="lkAggiorna">🔄 Aggiorna ora le pagine dei genitori</button>
   <div id="lkMsg" style="font-size:13.5px; font-weight:700; color:var(--blue-dark); margin:4px 0 6px; min-height:18px; line-height:1.4;"></div>
@@ -586,6 +586,7 @@
   <div class="list" id="srList"></div>
   </div>
   <div id="srRegistro" style="display:none;">
+    <button id="rgPubBtn" class="quick-day-btn" style="display:block; width:calc(100% - 32px); margin:14px 16px 0;"></button>
     <div class="hint" id="rgCount" style="margin-top:14px;"></div>
     <div class="sr-chips" style="margin:10px 16px 0;">
       <button class="sr-chip on" id="rgViewB">👤 Per bambino</button>
@@ -899,7 +900,13 @@ function lkFratelli(p){
   const out = tutti.filter(q=>nomi.has(lkChiave(q)) && lkToken(q, false)).map(q=>({ n:q.nome, t:lkToken(q, false) }));
   return out.length > 1 ? out : [];
 }
-// quello che vede il genitore: solo pranzi e versamenti (niente Ski room, nemmeno nel saldo)
+// quello che vede il genitore: pranzi, versamenti e acconto gare; lo Ski room solo se l'allenatore preme "Mostra ai genitori" (e mai dentro il saldo dei pranzi)
+function skiPerGenitori(p){
+  if(!appState.skiGenitori) return null;
+  const voci = (p.skiLog||[]).slice().sort((a,b)=> a.d < b.d ? 1 : a.d > b.d ? -1 : 0)
+    .map(x=>({ d:x.d, t:SKI_LABEL[x.t]||"", u:x.u||"", g:x.g||"", eur:Number(x.eur)||0 }));
+  return { tot: voci.reduce((t,v)=>t+v.eur, 0), voci };
+}
 function riepilogoGenitori(p, stagione){
   const consumati = pastiConsumati(p), pagato = p.pagato || 0;
   const saldo = pagato - consumati * PREZZO_PASTO;
@@ -913,7 +920,7 @@ function riepilogoGenitori(p, stagione){
   const prima = Math.max(0, pagato - vers.reduce((t,v)=>t+v.eur, 0));
   if(prima) vers.push({ d:"", eur:prima });
   const giorni = Object.keys(p.attendance||{}).filter(d=>p.attendance[d]===1).sort().reverse();
-  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, accGare:(p.accGare||[]).slice().sort((a,b)=> a.d < b.d ? 1 : a.d > b.d ? -1 : 0).map(v=>({ d:v.d, eur:Number(v.eur)||0 })), giorni, partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || ""), fratelli: lkFratelli(p) };
+  return { v:1, nome:p.cognome + " " + p.nome, stagione:stagione.label, prezzo:PREZZO_PASTO, pagato, consumati, saldo, rimanenti:rim, stato, versamenti:vers, accGare:(p.accGare||[]).slice().sort((a,b)=> a.d < b.d ? 1 : a.d > b.d ? -1 : 0).map(v=>({ d:v.d, eur:Number(v.eur)||0 })), giorni, ski: skiPerGenitori(p), partenze: gfPerGenitori(p, "partenza"), classifiche: gfPerGenitori(p, "classifica"), obiettivo: String((schedeLive().find(x=>normNome(x.nome)===lkChiave(p)) || {}).obiettivo || ""), fratelli: lkFratelli(p) };
 }
 let lkPubInCorso = false, lkPubRichiesta = false;
 async function pubblicaGenitori(){
@@ -2157,6 +2164,9 @@ function rgItemHtml(p, x, titolo){
   </div>${rgDelPending===k ? '<div class="sub" style="color:#B42318; font-weight:700; margin-top:4px;">Tocca di nuovo il cestino per eliminare</div>' : ""}${edit}</div>`;
 }
 function renderRegistroSki(){
+  { const b = document.getElementById("rgPubBtn"), on = !!appState.skiGenitori;
+    b.textContent = on ? "👪 Visibile ai genitori: SÌ (tocca per nascondere)" : "👪 Mostra il conto Ski room ai genitori";
+    b.style.background = on ? "#1E8E4E" : ""; b.style.color = on ? "#fff" : ""; }
   const q = rgSearch.trim().toUpperCase();
   const righe = [];
   people.forEach(p=>(p.skiLog||[]).forEach(x=>{ if(!q || (p.cognome+" "+p.nome).toUpperCase().includes(q)) righe.push({p, x}); }));
@@ -2252,6 +2262,14 @@ document.getElementById("rgList").addEventListener("click", e=>{
   if(e.target.closest("[data-egcancel]")){ rgEdit = null; rgForm = null; renderRegistroSki(); }
 });
 document.getElementById("rgSearch").addEventListener("input", e=>{ rgSearch = e.target.value; renderRegistroSki(); });
+document.getElementById("rgPubBtn").addEventListener("click", ()=>{
+  if(vistaArchivio()) return;
+  const on = !appState.skiGenitori;
+  if(on && !confirm("Ogni genitore vedrà nel proprio link il conto Ski room del suo bambino: totale e tutti i giorni. Mostro?")) return;
+  appState.skiGenitori = on;
+  saveData(); renderRegistroSki();
+  try{ pubblicaGenitori(); }catch(e){}
+});
 document.getElementById("rgViewB").addEventListener("click", ()=>{ rgView = "bambini"; renderRegistroSki(); });
 document.getElementById("rgViewG").addEventListener("click", ()=>{ rgView = "giorni"; renderRegistroSki(); });
 document.getElementById("srModeA").addEventListener("click", ()=>{ srMode = "prepara"; renderSkiroom(); });

@@ -243,6 +243,21 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
         pAcc.append(cA);
         sezione("💳", "Acconto gare", pAcc).forEach(x=>frag.append(x)); }
 
+      // SKI ROOM: solo se l'allenatore l'ha reso visibile
+      if(d.ski && Array.isArray(d.ski.voci)){
+        const pSki = el("div"), cS = el("div", "card");
+        const tl = el("div", "tiles"), tile = el("div", "tile"); tile.append(el("b", "", "€ " + d.ski.tot), el("span", "", "totale Ski room")); tl.append(tile);
+        cS.append(tl);
+        if(!d.ski.voci.length) cS.append(el("div", "vuoto", "Nessun servizio registrato."));
+        d.ski.voci.forEach(v=>{
+          const r = el("div", "row gara"), w = el("div");
+          w.append(el("div", "t", v.t), el("div", "q", data(v.d) + (v.u || v.g ? " · " + [v.u, v.g].filter(Boolean).join(" · ") : "")));
+          r.append(w, el("b", "", "€ " + v.eur)); cS.append(r);
+        });
+        pSki.append(cS);
+        sezione("🎿", "Ski room", pSki).forEach(x=>frag.append(x));
+      }
+
       // GARE: prossima gara e calendario completo
       const pGare = el("div");
       if(snapGare && snapGare.exists() && (snapGare.data().gare || []).length){
