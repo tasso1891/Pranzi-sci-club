@@ -69,6 +69,11 @@
   .tgl-list{ display:none; margin-top:8px; }
   .card.aperto .tgl-list{ display:block; }
   .card.aperto .tgl .chev{ transform:rotate(180deg); }
+  .sem{ border-color:transparent; }
+  .sem .name, .sem .sub, .sem .semtxt{ color:#fff; }
+  .sem .sub{ opacity:.9; }
+  .sem .semtxt{ display:inline-block; margin-top:10px; padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.22); font-weight:800; font-size:14px; }
+  .sem-ok{ background:var(--ok); } .sem-warn{ background:#E8820C; } .sem-bad{ background:var(--bad); }
   .foot{ text-align:center; color:var(--soft); font-size:12px; margin:14px 0 24px; }
 </style>
 </head>
@@ -194,8 +199,15 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
       }
 
       // nome del bambino
-      const c0 = el("div", "card");
-      c0.append(el("div", "name", d.nome), el("div", "sub", "Stagione " + d.stagione));
+      // colore della scheda: rosso se manca un pagamento (prevale su tutto), arancione se i pasti stanno finendo, verde se è tutto a posto
+      const accTot = (Array.isArray(d.accGare) ? d.accGare : []).reduce((x,v)=>x+(Number(v.eur)||0), 0);
+      const mancaPranzi = !(d.pagato > 0) || d.stato.code === "PAGARE", mancaAcc = !(accTot > 0);
+      let sem, semTxt;
+      if(mancaPranzi || mancaAcc){ sem = "bad"; semTxt = "Pagare: " + (mancaPranzi && mancaAcc ? "pranzi e acconto gare" : mancaPranzi ? "pranzi" : "acconto gare"); }
+      else if(d.stato.code === "RICARICARE"){ sem = "warn"; semTxt = "Controllare pasti"; }
+      else { sem = "ok"; semTxt = "Tutto pagato"; }
+      const c0 = el("div", "card sem sem-" + sem);
+      c0.append(el("div", "name", d.nome), el("div", "sub", "Stagione " + d.stagione), el("div", "semtxt", semTxt));
       frag.append(c0);
 
       // PRANZI: resoconto, versamenti, giorni in cui ha mangiato
