@@ -201,7 +201,7 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
       // nome del bambino
       // colore della scheda: rosso se manca un pagamento (prevale su tutto), arancione se i pasti stanno finendo, verde se è tutto a posto
       const accTot = (Array.isArray(d.accGare) ? d.accGare : []).reduce((x,v)=>x+(Number(v.eur)||0), 0);
-      const mancaPranzi = !(d.pagato > 0) || d.stato.code === "PAGARE", mancaAcc = !(accTot > 0);
+      const mancaPranzi = (!(d.pagato > 0) && d.consumati > 0) || d.stato.code === "PAGARE", mancaAcc = !(accTot > 0);
       let sem, semTxt;
       if(mancaPranzi || mancaAcc){ sem = "bad"; semTxt = "Pagare: " + (mancaPranzi && mancaAcc ? "pranzi e acconto gare" : mancaPranzi ? "pranzi" : "acconto gare"); }
       else if(d.stato.code === "RICARICARE"){ sem = "warn"; semTxt = "Controllare pasti"; }
