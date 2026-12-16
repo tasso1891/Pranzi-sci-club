@@ -1,5 +1,5 @@
 # Riepilogo settimanale Registro Pranzi: legge i dati da Firebase e li manda per mail
-# con un Excel completo (pranzi, versamenti, ski room) e la copia di sicurezza (JSON).
+# con un Excel completo (pranzi, versamenti, acconto gare, ski room) e la copia di sicurezza (JSON).
 import os, sys, io, json, smtplib, ssl, datetime, urllib.request, urllib.error
 from email.message import EmailMessage
 
@@ -60,6 +60,12 @@ def calcola(p):
     return pagato, giorni, pasti, ski, saldo
 
 
+def acconto(p):
+    # acconto gare: registro a parte nell'app (campo accGare), non entra nel saldo dei pranzi
+    voci = sorted(p.get("accGare") or [], key=lambda v: v.get("d", ""))
+    return sum(float(v.get("eur") or 0) for v in voci), voci
+
+
 def euro(x):
     return ("%.2f" % x).replace(".", ",") + " €" if x % 1 else "%d €" % x
 
@@ -88,15 +94,16 @@ def costruisci(stato):
         persone = sorted(stato.get("data", {}).get(s["id"], []), key=lambda p: (p.get("cognome", ""), p.get("nome", "")))
         if not persone: continue
         lab = s.get("label", s["id"]).replace("/", "-")
-        riep, pranzi, vers, ski = [], [], [], []
-        tot = {"pagato": 0, "pasti": 0, "ski": 0, "rest": 0, "dapagare": 0}
+        riep, pranzi, vers, ski, accg = [], [], [], [], []
+        tot = {"pagato": 0, "pasti": 0, "ski": 0, "rest": 0, "dapagare": 0, "acc": 0}
         for p in persone:
             nome = "%s %s" % (p.get("cognome", ""), p.get("nome", ""))
             pagato, giorni, pasti, skis, saldo = calcola(p)
+            acc, accv = acconto(p)
             riep.append([p.get("cognome", ""), p.get("nome", ""), p.get("gruppo") or "", p.get("anno") or "", pagato, len(giorni), pasti, skis, saldo,
-                         max(saldo, 0), max(-saldo, 0)])
+                         max(saldo, 0), max(-saldo, 0), acc])
             tot["pagato"] += pagato; tot["pasti"] += pasti; tot["ski"] += skis
-            tot["rest"] += max(saldo, 0); tot["dapagare"] += max(-saldo, 0)
+            tot["rest"] += max(saldo, 0); tot["dapagare"] += max(-saldo, 0); tot["acc"] += acc
             for d in giorni: pranzi.append([nome, it(d), d, PREZZO])
             vs = sorted(p.get("versamenti") or [], key=lambda v: v.get("d", ""))
             somma = 0
@@ -104,14 +111,17 @@ def costruisci(stato):
                 vers.append([nome, it(v.get("d")), v.get("d"), float(v.get("eur") or 0)]); somma += float(v.get("eur") or 0)
             if pagato - somma > 0.001:
                 vers.append([nome, "(versamenti precedenti, senza data)", "", pagato - somma])
+            for v in accv:
+                accg.append([nome, it(v.get("d")), v.get("d"), float(v.get("eur") or 0)])
             for x in sorted(p.get("skiLog") or [], key=lambda x: x.get("d", "")):
                 ski.append([nome, it(x.get("d")), x.get("d"), SKI_LABEL.get(x.get("t"), x.get("t") or ""), x.get("u") or "", x.get("g") or "", float(x.get("eur") or 0)])
-        riep.append(["TOTALE", "", "", "", tot["pagato"], "", tot["pasti"], tot["ski"], "", tot["rest"], tot["dapagare"]])
+        riep.append(["TOTALE", "", "", "", tot["pagato"], "", tot["pasti"], tot["ski"], "", tot["rest"], tot["dapagare"], tot["acc"]])
         ws = foglio("Riepilogo " + lab, ["Cognome", "Nome", "Gruppo", "Anno", "Versato €", "Pasti mangiati", "Costo pasti €", "Ski room €",
-                                        "Saldo €", "Da restituire €", "Da pagare €"], riep)
+                                        "Saldo €", "Da restituire €", "Da pagare €", "Acconto gare €"], riep)
         for c in ws[ws.max_row]: c.font = Font(bold=True)
         foglio("Pranzi " + lab, ["Atleta", "Data", "Data (ISO)", "Costo €"], pranzi)
         foglio("Versamenti " + lab, ["Atleta", "Data", "Data (ISO)", "Importo €"], vers)
+        foglio("Acconto gare " + lab, ["Atleta", "Data", "Data (ISO)", "Importo €"], accg)
         foglio("Ski room " + lab, ["Atleta", "Data", "Data (ISO)", "Trattamento", "Uso", "Disciplina", "Importo €"], ski)
         testo.append((s.get("label", s["id"]), persone, tot, len(pranzi), len(ski)))
     buf = io.BytesIO(); wb.save(buf)
@@ -124,14 +134,16 @@ def corpo(testo, oggi):
         righe += ["STAGIONE %s" % lab,
                   "Atleti: %d · pasti registrati: %d · trattamenti ski room: %d" % (len(persone), npr, nsk),
                   "Totale versato: %s · pasti: %s · ski room: %s" % (euro(tot["pagato"]), euro(tot["pasti"]), euro(tot["ski"])),
-                  "Da restituire in tutto: %s · da incassare in tutto: %s" % (euro(tot["rest"]), euro(tot["dapagare"])), "",
-                  "%-28s %9s %7s %9s %12s" % ("Atleta", "Versato", "Pasti", "Ski room", "Saldo")]
+                  "Da restituire in tutto: %s · da incassare in tutto: %s" % (euro(tot["rest"]), euro(tot["dapagare"])),
+                  "Acconto gare incassato in tutto: %s (separato dal saldo dei pranzi)" % euro(tot["acc"]), "",
+                  "%-28s %9s %7s %9s %10s %12s" % ("Atleta", "Versato", "Pasti", "Ski room", "Acc. gare", "Saldo")]
         for p in persone:
             pagato, giorni, pasti, skis, saldo = calcola(p)
+            acc = acconto(p)[0]
             nota = "restituire" if saldo > 0 else ("DA PAGARE" if saldo < 0 else "")
-            righe.append("%-28s %9s %7d %9s %12s" % (("%s %s" % (p.get("cognome", ""), p.get("nome", "")))[:28], euro(pagato), len(giorni), euro(skis), euro(abs(saldo)) + " " + nota))
+            righe.append("%-28s %9s %7d %9s %10s %12s" % (("%s %s" % (p.get("cognome", ""), p.get("nome", "")))[:28], euro(pagato), len(giorni), euro(skis), euro(acc), euro(abs(saldo)) + " " + nota))
         righe.append("")
-    righe += ["In allegato: l'Excel con tutti i giorni di pranzo, i versamenti e il registro dello ski room,",
+    righe += ["In allegato: l'Excel con tutti i giorni di pranzo, i versamenti, l'acconto gare e il registro dello ski room,",
               "e la copia di sicurezza (JSON) che si può ripristinare dall'app."]
     return "\n".join(righe)
 
