@@ -1,6 +1,7 @@
 # Riepilogo settimanale Registro Pranzi: legge i dati da Firebase e li manda per mail
-# con un Excel completo (pranzi, versamenti, acconto gare, ski room) e la copia di sicurezza (JSON).
+# con un Excel completo (pranzi, versamenti, acconto gare, ski room, registro modifiche) e la copia di sicurezza (JSON).
 import os, sys, io, json, smtplib, ssl, datetime, urllib.request, urllib.error
+from zoneinfo import ZoneInfo
 from email.message import EmailMessage
 
 PREZZO = 13
@@ -43,7 +44,27 @@ def scarica():
     stato = decodifica({"mapValue": {"fields": doc["fields"]}})["state"]
     if isinstance(stato, str):
         stato = json.loads(stato)
-    return stato
+    return stato, scarica_log(tok)
+
+
+def scarica_log(tok):
+    # registro delle modifiche scritto dall'app (documento pranzi/registro-modifiche); se non c'è ancora, lista vuota
+    try:
+        doc = http("https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/pranzi/registro-modifiche" % PROJECT,
+                   None, {"Authorization": "Bearer " + tok})
+        items = decodifica({"mapValue": {"fields": doc.get("fields", {})}}).get("items") or []
+    except SystemExit:
+        return []
+    except Exception:
+        return []
+    return [x for x in items if isinstance(x, dict)]
+
+
+def ora_it(t):
+    try:
+        return datetime.datetime.fromisoformat(str(t).replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Rome"))
+    except Exception:
+        return None
 
 
 def it(d):
@@ -70,7 +91,7 @@ def euro(x):
     return ("%.2f" % x).replace(".", ",") + " €" if x % 1 else "%d €" % x
 
 
-def costruisci(stato):
+def costruisci(stato, log):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
@@ -124,11 +145,17 @@ def costruisci(stato):
         foglio("Acconto gare " + lab, ["Atleta", "Data", "Data (ISO)", "Importo €"], accg)
         foglio("Ski room " + lab, ["Atleta", "Data", "Data (ISO)", "Trattamento", "Uso", "Disciplina", "Importo €"], ski)
         testo.append((s.get("label", s["id"]), persone, tot, len(pranzi), len(ski)))
+    righe_log = []
+    for v in log:
+        d = ora_it(v.get("t"))
+        righe_log.append([d.strftime("%d/%m/%Y") if d else "", d.strftime("%H:%M") if d else "", v.get("by") or "", v.get("n") or "",
+                          v.get("x") or "", v.get("s") or ""])
+    foglio("Registro modifiche", ["Data", "Ora", "Chi", "Atleta", "Modifica", "Stagione"], righe_log)
     buf = io.BytesIO(); wb.save(buf)
     return buf.getvalue(), testo
 
 
-def corpo(testo, oggi):
+def corpo(testo, oggi, log):
     righe = ["Riepilogo Registro Pranzi del %s" % oggi.strftime("%d/%m/%Y"), ""]
     for lab, persone, tot, npr, nsk in testo:
         righe += ["STAGIONE %s" % lab,
@@ -143,8 +170,25 @@ def corpo(testo, oggi):
             nota = "restituire" if saldo > 0 else ("DA PAGARE" if saldo < 0 else "")
             righe.append("%-28s %9s %7d %9s %10s %12s" % (("%s %s" % (p.get("cognome", ""), p.get("nome", "")))[:28], euro(pagato), len(giorni), euro(skis), euro(acc), euro(abs(saldo)) + " " + nota))
         righe.append("")
-    righe += ["In allegato: l'Excel con tutti i giorni di pranzo, i versamenti, l'acconto gare e il registro dello ski room,",
-              "e la copia di sicurezza (JSON) che si può ripristinare dall'app."]
+    limite = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)
+    recenti = []
+    for v in log:
+        try:
+            if datetime.datetime.fromisoformat(str(v.get("t")).replace("Z", "+00:00")) >= limite:
+                recenti.append(v)
+        except Exception:
+            pass
+    righe.append("MODIFICHE DELL'ULTIMA SETTIMANA (%d)" % len(recenti))
+    if not recenti:
+        righe.append("Nessuna modifica registrata.")
+    for v in recenti[:80]:
+        d = ora_it(v.get("t"))
+        righe.append("%s · %s · %s%s" % (d.strftime("%d/%m %H:%M") if d else "", v.get("by") or "?", (v.get("n") + " — ") if v.get("n") else "", v.get("x") or ""))
+    if len(recenti) > 80:
+        righe.append("… e altre %d: le trovi nel foglio «Registro modifiche» dell'Excel." % (len(recenti) - 80))
+    righe.append("")
+    righe += ["In allegato: l'Excel con tutti i giorni di pranzo, i versamenti, l'acconto gare, il registro dello ski room",
+              "e il registro delle modifiche, più la copia di sicurezza (JSON) che si può ripristinare dall'app."]
     return "\n".join(righe)
 
 
@@ -158,15 +202,15 @@ def nel_periodo():
 def main():
     if not nel_periodo():
         print("Fuori dal periodo 1 dicembre - 25 aprile: nessuna mail."); return
-    stato = scarica()
+    stato, log = scarica()
     oggi = datetime.date.today()
-    xlsx, testo = costruisci(stato)
+    xlsx, testo = costruisci(stato, log)
     if os.environ.get("SOLO_FILE"):
-        open("registro-%s.xlsx" % oggi, "wb").write(xlsx); open("registro-%s.txt" % oggi, "w").write(corpo(testo, oggi)); return
+        open("registro-%s.xlsx" % oggi, "wb").write(xlsx); open("registro-%s.txt" % oggi, "w").write(corpo(testo, oggi, log)); return
     m = EmailMessage()
     m["Subject"] = "Registro Pranzi e Ski room – riepilogo del %s" % oggi.strftime("%d/%m/%Y")
     m["From"] = os.environ["GMAIL_USER"]; m["To"] = os.environ["MAIL_A"]
-    m.set_content(corpo(testo, oggi))
+    m.set_content(corpo(testo, oggi, log))
     m.add_attachment(xlsx, maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename="registro-%s.xlsx" % oggi)
     m.add_attachment(json.dumps({"app": "registro-pranzi", "stato": stato}, ensure_ascii=False, indent=1).encode(),
                      maintype="application", subtype="json", filename="copia-sicurezza-%s.json" % oggi)
