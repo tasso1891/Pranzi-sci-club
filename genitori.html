@@ -75,10 +75,15 @@
   .sem .semtxt{ display:inline-block; margin-top:10px; padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.22); font-weight:800; font-size:14px; }
   .sem-ok{ background:var(--ok); } .sem-warn{ background:#E8820C; } .sem-bad{ background:var(--bad); }
   .foot{ text-align:center; color:var(--soft); font-size:12px; margin:14px 0 24px; }
+  .langs{ display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
+  .langs button{ background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:999px; padding:6px 13px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+  .langs button.on{ background:#fff; color:var(--dark); border-color:#fff; }
+  .trnote{ font-size:12px; color:var(--soft); margin-top:10px; }
+  .trbtn{ margin-top:8px; background:none; border:1px solid var(--blue); color:var(--blue); border-radius:10px; padding:7px 12px; font:inherit; font-weight:700; font-size:13px; cursor:pointer; }
 </style>
 </head>
 <body>
-<div class="top"><div class="logo-row"><img src="icon-192.png" alt="Sci Club Limone"><h1>Sci Club Limone</h1></div></div>
+<div class="top"><div class="logo-row"><img src="icon-192.png" alt="Sci Club Limone"><h1>Sci Club Limone</h1></div><div class="langs" id="langs"></div></div>
 <div id="pdfov"><div class="bar"><button id="pdfx">✕</button><div id="pdft"></div><button id="pdfm">−</button><button id="pdfp">+</button></div><div id="pdfpag"></div></div>
 <main id="out"><div class="card vuoto">Caricamento…</div></main>
 <script type="module">
@@ -93,6 +98,193 @@ const firebaseConfig = {
   messagingSenderId: "821831582537",
   appId: "1:821831582537:web:51bc9804bc708c24369098"
 };
+
+// ---------- LINGUE ----------
+const LOC = { it:"it-IT", en:"en-GB", fr:"fr-FR", de:"de-DE" };
+const NOMI_LINGUA = { it:"Italiano", en:"English", fr:"Français", de:"Deutsch" };
+const T = {
+  it: {
+    loading:"Caricamento…", badLink:"Link non valido. Chiedi il link giusto a chi gestisce i pranzi.",
+    inactive:"Questo link non è ancora attivo o non è più valido. Chiedi un nuovo link a chi gestisce i pranzi.",
+    loadErr:"Non riesco a caricare i dati: controlla la connessione e riprova.",
+    season:"Stagione {s}", pay_both:"Pagare: pranzi e acconto gare", pay_meals:"Pagare: pranzi", pay_acc:"Pagare: acconto gare",
+    check_meals:"Controllare pasti", all_paid:"Tutto pagato",
+    st_PAGARE:"Da versare", d_PAGARE:"Da versare {n} €", st_RIC:"Da ricaricare",
+    d_ric0:"Ultimo pasto disponibile: serve una ricarica", d_ric1:"Manca 1 pasto: serve una ricarica a breve",
+    st_OK:"Tutto a posto", st_NOPAY:"Nessun versamento", d_nopay:"Nessun versamento registrato",
+    meal_left:"pasto rimanente", meals_left:"pasti rimanenti",
+    tile_left:"pasti rimanenti", tile_paid:"versati", tile_eaten:"pasti mangiati", meal_cost:"Ogni pasto costa € {n}.",
+    h_pay:"Versamenti", no_pay:"Nessun versamento registrato.", before:"Versato in precedenza",
+    days_eaten:"Giorni in cui ha mangiato ({n})", no_meals:"Nessun pasto registrato.",
+    sec_meals:"Pranzi", sec_acc:"Acconto gare", tile_acc:"versati per le gare", no_acc:"Nessun acconto gare registrato.",
+    sec_ski:"Ski room", ski_tot:"totale Ski room", no_ski:"Nessun servizio registrato.",
+    sk_full:"Preparazione completa", sk_wax:"Solo sciolina", sk_flat:"Spianatura",
+    uso_gara:"gara", uso_all:"allenamento", disc_gig:"gigante", disc_sl:"slalom",
+    sec_races:"Gare", next_race:"PROSSIMA GARA", in_progress:"in corso", tomorrow:"domani", in_days:"tra {n} giorni",
+    all_races:"Tutte le gare", holiday:"festività", pdf_cal:"📄 Apri il calendario ufficiale (PDF)",
+    cal_na:"Il calendario gare non è ancora disponibile.", cal_pdf_title:"Calendario gare",
+    sec_start:"Ordine di partenza", sec_class:"Classifiche", nothing:"Per ora non c'è niente di caricato.",
+    not_in:"Non presente in questo elenco.", bib:"Pettorale {n}", time:"tempo", pos:"{p}° · ",
+    born:"nati nel {a}: {p}° su {n}", open_pdf:"📄 Apri il PDF",
+    stDNF:"NON ARRIVATO", stDSQ:"SQUALIFICATO", stDNS:"NON PARTITO", gate:"porta {n}", male:"maschile", female:"femminile",
+    sec_num:"Numeri utili", no_num:"Per ora non ci sono numeri.", call:"📞 Chiama", wa:"💬 WhatsApp",
+    sec_goal:"Obiettivo", no_goal:"Per ora non è stato scritto nessun obiettivo.",
+    upd:"Aggiornato il {d} alle {h}",
+    pdf_loading:"Carico il PDF…", pdf_err:"Non riesco ad aprire il PDF: {e}.", pdf_na:"PDF non ancora disponibile",
+    tr_auto:"Traduzione automatica dall'italiano, può contenere errori.", tr_loading:"Traduzione in corso…",
+    tr_fail:"Traduzione non disponibile, ecco il testo originale.", tr_show_orig:"Mostra l'originale", tr_show_tr:"Mostra la traduzione"
+  },
+  en: {
+    loading:"Loading…", badLink:"Invalid link. Please ask the person who manages the lunches for the correct link.",
+    inactive:"This link is not active yet or is no longer valid. Please ask the person who manages the lunches for a new link.",
+    loadErr:"Could not load the data: check your connection and try again.",
+    season:"Season {s}", pay_both:"To pay: lunches and race deposit", pay_meals:"To pay: lunches", pay_acc:"To pay: race deposit",
+    check_meals:"Meals running low", all_paid:"All paid",
+    st_PAGARE:"To pay", d_PAGARE:"{n} € to pay", st_RIC:"Top-up needed",
+    d_ric0:"Last meal available: a top-up is needed", d_ric1:"1 meal left: a top-up is needed soon",
+    st_OK:"All good", st_NOPAY:"No payments", d_nopay:"No payments recorded",
+    meal_left:"meal left", meals_left:"meals left",
+    tile_left:"meals left", tile_paid:"paid", tile_eaten:"meals eaten", meal_cost:"Each meal costs € {n}.",
+    h_pay:"Payments", no_pay:"No payments recorded.", before:"Paid previously",
+    days_eaten:"Lunch days ({n})", no_meals:"No meals recorded.",
+    sec_meals:"Lunches", sec_acc:"Race deposit", tile_acc:"paid for races", no_acc:"No race deposit recorded.",
+    sec_ski:"Ski room", ski_tot:"Ski room total", no_ski:"No service recorded.",
+    sk_full:"Full preparation", sk_wax:"Wax only", sk_flat:"Base flattening",
+    uso_gara:"race", uso_all:"training", disc_gig:"giant slalom", disc_sl:"slalom",
+    sec_races:"Races", next_race:"NEXT RACE", in_progress:"in progress", tomorrow:"tomorrow", in_days:"in {n} days",
+    all_races:"All races", holiday:"holiday", pdf_cal:"📄 Open the official calendar (PDF)",
+    cal_na:"The race calendar is not available yet.", cal_pdf_title:"Race calendar",
+    sec_start:"Start order", sec_class:"Results", nothing:"Nothing has been uploaded yet.",
+    not_in:"Not in this list.", bib:"Bib {n}", time:"time", pos:"#{p} · ",
+    born:"born in {a}: #{p} of {n}", open_pdf:"📄 Open the PDF",
+    stDNF:"DID NOT FINISH", stDSQ:"DISQUALIFIED", stDNS:"DID NOT START", gate:"gate {n}", male:"male", female:"female",
+    sec_num:"Useful numbers", no_num:"No numbers yet.", call:"📞 Call", wa:"💬 WhatsApp",
+    sec_goal:"Goal", no_goal:"No goal has been written yet.",
+    upd:"Updated on {d} at {h}",
+    pdf_loading:"Loading PDF…", pdf_err:"Cannot open the PDF: {e}.", pdf_na:"PDF not available yet",
+    tr_auto:"Automatic translation from Italian, it may contain mistakes.", tr_loading:"Translating…",
+    tr_fail:"Translation not available, here is the original text.", tr_show_orig:"Show the original", tr_show_tr:"Show the translation"
+  },
+  fr: {
+    loading:"Chargement…", badLink:"Lien non valide. Demandez le bon lien à la personne qui gère les repas.",
+    inactive:"Ce lien n'est pas encore actif ou n'est plus valide. Demandez un nouveau lien à la personne qui gère les repas.",
+    loadErr:"Impossible de charger les données : vérifiez votre connexion et réessayez.",
+    season:"Saison {s}", pay_both:"À payer : repas et acompte courses", pay_meals:"À payer : repas", pay_acc:"À payer : acompte courses",
+    check_meals:"Repas bientôt épuisés", all_paid:"Tout est payé",
+    st_PAGARE:"À payer", d_PAGARE:"{n} € à payer", st_RIC:"À recharger",
+    d_ric0:"Dernier repas disponible : une recharge est nécessaire", d_ric1:"Il reste 1 repas : une recharge sera bientôt nécessaire",
+    st_OK:"Tout est en ordre", st_NOPAY:"Aucun versement", d_nopay:"Aucun versement enregistré",
+    meal_left:"repas restant", meals_left:"repas restants",
+    tile_left:"repas restants", tile_paid:"versés", tile_eaten:"repas pris", meal_cost:"Chaque repas coûte {n} €.",
+    h_pay:"Versements", no_pay:"Aucun versement enregistré.", before:"Versé précédemment",
+    days_eaten:"Jours de repas ({n})", no_meals:"Aucun repas enregistré.",
+    sec_meals:"Repas", sec_acc:"Acompte courses", tile_acc:"versés pour les courses", no_acc:"Aucun acompte courses enregistré.",
+    sec_ski:"Ski room", ski_tot:"total Ski room", no_ski:"Aucun service enregistré.",
+    sk_full:"Préparation complète", sk_wax:"Fartage seul", sk_flat:"Planage",
+    uso_gara:"course", uso_all:"entraînement", disc_gig:"slalom géant", disc_sl:"slalom",
+    sec_races:"Courses", next_race:"PROCHAINE COURSE", in_progress:"en cours", tomorrow:"demain", in_days:"dans {n} jours",
+    all_races:"Toutes les courses", holiday:"jour férié", pdf_cal:"📄 Ouvrir le calendrier officiel (PDF)",
+    cal_na:"Le calendrier des courses n'est pas encore disponible.", cal_pdf_title:"Calendrier des courses",
+    sec_start:"Ordre de départ", sec_class:"Classements", nothing:"Rien n'a encore été chargé.",
+    not_in:"Absent de cette liste.", bib:"Dossard {n}", time:"temps", pos:"n° {p} · ",
+    born:"nés en {a} : n° {p} sur {n}", open_pdf:"📄 Ouvrir le PDF",
+    stDNF:"NON ARRIVÉ", stDSQ:"DISQUALIFIÉ", stDNS:"NON PARTANT", gate:"porte {n}", male:"masculin", female:"féminin",
+    sec_num:"Numéros utiles", no_num:"Pas de numéros pour le moment.", call:"📞 Appeler", wa:"💬 WhatsApp",
+    sec_goal:"Objectif", no_goal:"Aucun objectif n'a encore été écrit.",
+    upd:"Mis à jour le {d} à {h}",
+    pdf_loading:"Chargement du PDF…", pdf_err:"Impossible d'ouvrir le PDF : {e}.", pdf_na:"PDF pas encore disponible",
+    tr_auto:"Traduction automatique de l'italien, elle peut contenir des erreurs.", tr_loading:"Traduction en cours…",
+    tr_fail:"Traduction indisponible, voici le texte original.", tr_show_orig:"Afficher l'original", tr_show_tr:"Afficher la traduction"
+  },
+  de: {
+    loading:"Wird geladen…", badLink:"Ungültiger Link. Bitte fragen Sie bei der Person nach, die die Mittagessen verwaltet.",
+    inactive:"Dieser Link ist noch nicht aktiv oder nicht mehr gültig. Bitte fragen Sie bei der Person, die die Mittagessen verwaltet, nach einem neuen Link.",
+    loadErr:"Die Daten konnten nicht geladen werden: Bitte Verbindung prüfen und erneut versuchen.",
+    season:"Saison {s}", pay_both:"Zu zahlen: Mittagessen und Rennanzahlung", pay_meals:"Zu zahlen: Mittagessen", pay_acc:"Zu zahlen: Rennanzahlung",
+    check_meals:"Essen gehen zur Neige", all_paid:"Alles bezahlt",
+    st_PAGARE:"Zu zahlen", d_PAGARE:"{n} € zu zahlen", st_RIC:"Aufladen nötig",
+    d_ric0:"Letztes verfügbares Essen: Aufladen nötig", d_ric1:"Noch 1 Essen übrig: bald aufladen",
+    st_OK:"Alles in Ordnung", st_NOPAY:"Keine Einzahlung", d_nopay:"Keine Einzahlung erfasst",
+    meal_left:"Essen übrig", meals_left:"Essen übrig",
+    tile_left:"Essen übrig", tile_paid:"eingezahlt", tile_eaten:"gegessene Mahlzeiten", meal_cost:"Jedes Essen kostet € {n}.",
+    h_pay:"Einzahlungen", no_pay:"Keine Einzahlung erfasst.", before:"Früher eingezahlt",
+    days_eaten:"Tage mit Mittagessen ({n})", no_meals:"Kein Essen erfasst.",
+    sec_meals:"Mittagessen", sec_acc:"Rennanzahlung", tile_acc:"für die Rennen eingezahlt", no_acc:"Keine Rennanzahlung erfasst.",
+    sec_ski:"Ski room", ski_tot:"Ski room gesamt", no_ski:"Keine Leistung erfasst.",
+    sk_full:"Komplettpräparation", sk_wax:"Nur Wachsen", sk_flat:"Planschleifen",
+    uso_gara:"Rennen", uso_all:"Training", disc_gig:"Riesenslalom", disc_sl:"Slalom",
+    sec_races:"Rennen", next_race:"NÄCHSTES RENNEN", in_progress:"läuft gerade", tomorrow:"morgen", in_days:"in {n} Tagen",
+    all_races:"Alle Rennen", holiday:"Feiertag", pdf_cal:"📄 Offiziellen Kalender öffnen (PDF)",
+    cal_na:"Der Rennkalender ist noch nicht verfügbar.", cal_pdf_title:"Rennkalender",
+    sec_start:"Startreihenfolge", sec_class:"Ergebnisse", nothing:"Noch nichts hochgeladen.",
+    not_in:"Nicht in dieser Liste.", bib:"Startnummer {n}", time:"Zeit", pos:"Platz {p} · ",
+    born:"Jahrgang {a}: Platz {p} von {n}", open_pdf:"📄 PDF öffnen",
+    stDNF:"NICHT IM ZIEL", stDSQ:"DISQUALIFIZIERT", stDNS:"NICHT GESTARTET", gate:"Tor {n}", male:"männlich", female:"weiblich",
+    sec_num:"Wichtige Nummern", no_num:"Noch keine Nummern.", call:"📞 Anrufen", wa:"💬 WhatsApp",
+    sec_goal:"Ziel", no_goal:"Es wurde noch kein Ziel eingetragen.",
+    upd:"Aktualisiert am {d} um {h}",
+    pdf_loading:"PDF wird geladen…", pdf_err:"PDF kann nicht geöffnet werden: {e}.", pdf_na:"PDF noch nicht verfügbar",
+    tr_auto:"Automatische Übersetzung aus dem Italienischen, kann Fehler enthalten.", tr_loading:"Wird übersetzt…",
+    tr_fail:"Übersetzung nicht verfügbar, hier der Originaltext.", tr_show_orig:"Original anzeigen", tr_show_tr:"Übersetzung anzeigen"
+  }
+};
+function langIniziale(){
+  try{ const s = localStorage.getItem("genitori_lang"); if(s && T[s]) return s; }catch(e){}
+  const l = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "it"])
+    .map(x=>String(x).slice(0, 2).toLowerCase()).find(x=>T[x]);
+  return l || "it";
+}
+let lang = langIniziale();
+function t(k, p){
+  let s = (T[lang] && T[lang][k]) || T.it[k] || k;
+  if(p) Object.keys(p).forEach(x=>{ s = s.split("{" + x + "}").join(String(p[x])); });
+  return s;
+}
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ---------- TRADUZIONE AUTOMATICA DELL'OBIETTIVO (testo scritto dall'allenatore) ----------
+function hashT(s){ let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "-" + s.length; }
+function spezza(riga){                       // pezzi di al massimo ~350 caratteri, spezzati a fine frase
+  const frasi = (riga.match(/[^.!?;]+[.!?;]*\s*/g) || [riga]).map(f=>f.trim()).filter(Boolean), pezzi = [];
+  let cur = "";
+  frasi.forEach(f=>{
+    while(f.length > 350){
+      let i = f.lastIndexOf(" ", 350); if(i < 100) i = 350;
+      if(cur){ pezzi.push(cur); cur = ""; }
+      pezzi.push(f.slice(0, i).trim()); f = f.slice(i).trim();
+    }
+    if(cur && (cur + " " + f).length > 350){ pezzi.push(cur); cur = f; } else cur = cur ? cur + " " + f : f;
+  });
+  if(cur) pezzi.push(cur);
+  return pezzi;
+}
+function decodificaHtml(s){ const x = document.createElement("textarea"); x.innerHTML = s; return x.value; }
+async function traduciPezzo(pezzo, l){
+  const ctrl = new AbortController(), timer = setTimeout(()=>ctrl.abort(), 15000);
+  try{
+    const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(pezzo) + "&langpair=it|" + l, { signal: ctrl.signal });
+    const j = await r.json();
+    const tr = j && j.responseData && j.responseData.translatedText;
+    if(!r.ok || !tr || (j.responseStatus && Number(j.responseStatus) !== 200) || /MYMEMORY WARNING|PLEASE SELECT|INVALID/i.test(tr)) throw new Error("traduzione non disponibile");
+    return decodificaHtml(tr);
+  } finally { clearTimeout(timer); }
+}
+async function traduci(testo, l){
+  const chiave = "genitori_tr_" + l + "_" + hashT(testo);
+  try{ const c = localStorage.getItem(chiave); if(c) return c; }catch(e){}
+  const out = [];
+  for(const riga of testo.replace(/\r/g, "").split("\n")){
+    if(!riga.trim()){ out.push(""); continue; }
+    const parti = [];
+    for(const p of spezza(riga)) parti.push(await traduciPezzo(p, l));
+    out.push(parti.join(" "));
+  }
+  const res = out.join("\n");
+  try{ localStorage.setItem(chiave, res); }catch(e){}
+  return res;
+}
+
+// ---------- PDF ----------
 const out = document.getElementById("out");
 let db = null, pdfZoom = 1, pdfLib = null;
 function caricaPdfJs(){
@@ -102,7 +294,7 @@ function caricaPdfJs(){
     const sc = document.createElement("script");
     sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
     sc.onload = ()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"; ok(window.pdfjsLib); };
-    sc.onerror = ()=>{ pdfLib = null; ko(new Error("strumento di lettura non raggiungibile")); };
+    sc.onerror = ()=>{ pdfLib = null; ko(new Error("pdf.js")); };
     document.head.appendChild(sc);
   });
   return pdfLib;
@@ -111,14 +303,15 @@ function caricaPdfJs(){
 async function apriPdf(it){
   const ov = document.getElementById("pdfov"), box = document.getElementById("pdfpag");
   document.getElementById("pdft").textContent = it.g + " · " + it.f;
-  box.innerHTML = '<div style="color:#fff; padding:20px;">Carico il PDF…</div>';
+  box.innerHTML = '<div style="color:#fff; padding:20px;"></div>';
+  box.firstChild.textContent = t("pdf_loading");
   ov.style.display = "block"; pdfZoom = 1;
   try{
     const s = await getDoc(doc(db, "genitori", "pdf-" + it.id));
-    if(!s.exists()) throw new Error("PDF non ancora disponibile");
+    if(!s.exists()) throw new Error(t("pdf_na"));
     const lib = await caricaPdfJs();
     let b64 = s.data().b64 || "";
-    for(let i = 1; i < (s.data().n || 1); i++){ const x = await getDoc(doc(db, "genitori", "pdf-" + it.id + "-" + i)); if(!x.exists()) throw new Error("PDF non ancora disponibile"); b64 += x.data().b64; }
+    for(let i = 1; i < (s.data().n || 1); i++){ const x = await getDoc(doc(db, "genitori", "pdf-" + it.id + "-" + i)); if(!x.exists()) throw new Error(t("pdf_na")); b64 += x.data().b64; }
     const bin = atob(b64), bytes = new Uint8Array(bin.length);
     for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const pdf = await lib.getDocument({ data: bytes }).promise;
@@ -141,38 +334,265 @@ async function apriPdf(it){
     }
   }catch(e){
     box.innerHTML = '<div style="color:#fff; padding:20px; line-height:1.5;"></div>';
-    box.firstChild.textContent = "Non riesco ad aprire il PDF: " + (e && e.message || e) + ".";
+    box.firstChild.textContent = t("pdf_err", { e: (e && e.message || e) });
   }
 }
 function zoomPdf(d){ pdfZoom = Math.max(1, Math.min(4, pdfZoom + d)); document.querySelectorAll("#pdfpag canvas").forEach(c=>{ c.style.width = (pdfZoom * 100) + "%"; }); }
 document.getElementById("pdfx").addEventListener("click", ()=>{ document.getElementById("pdfov").style.display = "none"; document.getElementById("pdfpag").innerHTML = ""; });
 document.getElementById("pdfp").addEventListener("click", ()=>zoomPdf(0.5));
 document.getElementById("pdfm").addEventListener("click", ()=>zoomPdf(-0.5));
+
+// ---------- utilità ----------
 function el(tag, cls, txt){ const e = document.createElement(tag); if(cls) e.className = cls; if(txt!==undefined) e.textContent = txt; return e; }
 function data(iso){
-  if(!iso) return "Versato in precedenza";
-  return new Date(iso + "T00:00:00").toLocaleDateString("it-IT", { weekday:"short", day:"numeric", month:"short", year:"numeric" });
+  if(!iso) return t("before");
+  return new Date(iso + "T00:00:00").toLocaleDateString(LOC[lang], { weekday:"short", day:"numeric", month:"short", year:"numeric" });
 }
-function errore(t){ out.replaceChildren(el("div", "card vuoto", t)); }
+let erroreCorrente = null, ctx = null, renderGen = 0, apertoIdx = -1, giorniAperti = false;
+function errore(chiave){ erroreCorrente = chiave; out.replaceChildren(el("div", "card vuoto", t(chiave))); }
 
-// pulsante + pannello: aprendone uno si chiudono gli altri
+// pulsante + pannello: aprendone uno si chiudono gli altri (e ricorda quale era aperto se si cambia lingua)
 const accordion = [];
-function sezione(icona, titolo, pannello){
-  const b = el("button", "acc");
+function sezione(icona, titolo, pannello, alAprire){
+  const b = el("button", "acc"), idx = accordion.length;
   b.append(el("span", "ico", icona), el("b", "", titolo), el("span", "chev", "⌄"));
   pannello.classList.add("panel");
-  b.addEventListener("click", ()=>{
-    const aprire = !pannello.classList.contains("open");
-    accordion.forEach(x=>{ x.b.classList.remove("open"); x.p.classList.remove("open"); });
-    if(aprire){ b.classList.add("open"); pannello.classList.add("open"); }
-  });
-  accordion.push({ b, p: pannello });
+  const chiudiTutti = ()=>accordion.forEach(x=>{ x.b.classList.remove("open"); x.p.classList.remove("open"); });
+  const apri = ()=>{
+    chiudiTutti(); b.classList.add("open"); pannello.classList.add("open"); apertoIdx = idx;
+    if(alAprire && !pannello.dataset.fatto){ pannello.dataset.fatto = "1"; alAprire(); }
+  };
+  b.addEventListener("click", ()=>{ if(pannello.classList.contains("open")){ chiudiTutti(); apertoIdx = -1; } else apri(); });
+  accordion.push({ b, p: pannello, apri });
   return [b, pannello];
 }
+function sk(vt){ return ({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat" })[vt] ? t(({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat" })[vt]) : vt; }
+function parola(v, mappa){ return mappa[v] ? t(mappa[v]) : v; }
+function categoria(c){ return String(c).replace(/\bmaschile\b/gi, t("male")).replace(/\bfemminile\b/gi, t("female")); }
+function statoGara(s){ return ({ "NON ARRIVATO":"stDNF", "SQUALIFICATO":"stDSQ", "NON PARTITO":"stDNS" })[s] ? t(({ "NON ARRIVATO":"stDNF", "SQUALIFICATO":"stDSQ", "NON PARTITO":"stDNS" })[s]) : s; }
+function motivo(m){ return String(m).replace(/^porta\s+(\d+)/i, (x, n)=>t("gate", { n })); }
 
+// ---------- disegno della pagina ----------
+function disegna(){
+  accordion.length = 0; renderGen++;
+  const gen = renderGen, d = ctx.d, snapGare = ctx.snapGare, snapNum = ctx.snapNum, token = ctx.token;
+  const frag = document.createDocumentFragment();
+
+  // più figli: pulsanti per passare dall'uno all'altro
+  if(Array.isArray(d.fratelli) && d.fratelli.length > 1){
+    const fr = el("div", "frat");
+    d.fratelli.forEach(f=>{
+      if(!/^[A-Za-z0-9]{16,64}$/.test(String(f.t))) return;
+      const b = el("button", f.t===token ? "on" : "", String(f.n).toLowerCase().replace(/(^|\s)\S/g, x=>x.toUpperCase()));
+      b.addEventListener("click", ()=>{ if(f.t!==token) location.href = location.pathname + "?c=" + f.t; });
+      fr.append(b);
+    });
+    frag.append(fr);
+  }
+
+  // stato dei pagamenti (calcolato dai numeri, così si traduce)
+  const saldo = typeof d.saldo === "number" ? d.saldo : (d.pagato - d.consumati * d.prezzo);
+  const code = d.stato.code;
+  let stLabel, stDetail;
+  if(code === "PAGARE"){ stLabel = t("st_PAGARE"); stDetail = t("d_PAGARE", { n: Math.round(-saldo * 100) / 100 }); }
+  else if(code === "RICARICARE"){ stLabel = t("st_RIC"); stDetail = d.rimanenti <= 0 ? t("d_ric0") : t("d_ric1"); }
+  else if(d.pagato > 0){ stLabel = t("st_OK"); stDetail = d.rimanenti + " " + t(d.rimanenti===1 ? "meal_left" : "meals_left"); }
+  else { stLabel = t("st_NOPAY"); stDetail = t("d_nopay"); }
+
+  // colore della scheda: rosso se manca un pagamento (prevale su tutto), arancione se i pasti stanno finendo, verde se è tutto a posto
+  const accTot = (Array.isArray(d.accGare) ? d.accGare : []).reduce((x,v)=>x+(Number(v.eur)||0), 0);
+  const mancaPranzi = (!(d.pagato > 0) && d.consumati > 0) || code === "PAGARE", mancaAcc = !(accTot > 0);
+  let sem, semTxt;
+  if(mancaPranzi || mancaAcc){ sem = "bad"; semTxt = mancaPranzi && mancaAcc ? t("pay_both") : mancaPranzi ? t("pay_meals") : t("pay_acc"); }
+  else if(code === "RICARICARE"){ sem = "warn"; semTxt = t("check_meals"); }
+  else { sem = "ok"; semTxt = t("all_paid"); }
+  const c0 = el("div", "card sem sem-" + sem);
+  c0.append(el("div", "name", d.nome), el("div", "sub", t("season", { s: d.stagione })), el("div", "semtxt", semTxt));
+  frag.append(c0);
+
+  // PRANZI
+  const pPranzi = el("div");
+  const r1 = el("div", "card");
+  r1.append(el("span", "badge " + code, stLabel), el("div", "detail", stDetail));
+  const tl = el("div", "tiles");
+  [[d.rimanenti, t(d.rimanenti===1 ? "meal_left" : "meals_left")], ["€ " + d.pagato, t("tile_paid")], [d.consumati, t("tile_eaten")]].forEach(([v, l])=>{ const x = el("div", "tile"); x.append(el("b", "", String(v)), el("span", "", l)); tl.append(x); });
+  r1.append(tl, el("div", "sub", t("meal_cost", { n: d.prezzo })));
+  pPranzi.append(r1);
+  const r2 = el("div", "card"); r2.append(el("h2", "", t("h_pay")));
+  if(!d.versamenti.length) r2.append(el("div", "vuoto", t("no_pay")));
+  d.versamenti.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); r2.append(r); });
+  pPranzi.append(r2);
+  const r3 = el("div", "card");
+  if(giorniAperti) r3.classList.add("aperto");
+  const h3 = el("button", "tgl"); h3.append(el("span", "", t("days_eaten", { n: d.giorni.length })), el("span", "chev", "⌄"));
+  const l3 = el("div", "tgl-list");
+  if(!d.giorni.length) l3.append(el("div", "vuoto", t("no_meals")));
+  d.giorni.forEach(g=>{ const r = el("div", "row"); r.append(el("span", "", data(g)), el("span", "", "€ " + d.prezzo)); l3.append(r); });
+  h3.addEventListener("click", ()=>{ const ap = r3.classList.toggle("aperto"); giorniAperti = ap; h3.setAttribute("aria-expanded", ap ? "true" : "false"); });
+  r3.append(h3, l3);
+  pPranzi.append(r3);
+  sezione("🍽️", t("sec_meals"), pPranzi).forEach(x=>frag.append(x));
+
+  // ACCONTO GARE
+  { const acc = Array.isArray(d.accGare) ? d.accGare : [], pAcc = el("div"), cA = el("div", "card");
+    const tile = el("div", "tile"), tiles = el("div", "tiles"); tile.append(el("b", "", "€ " + accTot), el("span", "", t("tile_acc"))); tiles.append(tile);
+    cA.append(tiles);
+    if(!acc.length) cA.append(el("div", "vuoto", t("no_acc")));
+    acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); cA.append(r); });
+    pAcc.append(cA);
+    sezione("💳", t("sec_acc"), pAcc).forEach(x=>frag.append(x)); }
+
+  // SKI ROOM: solo se l'allenatore l'ha reso visibile
+  if(d.ski && Array.isArray(d.ski.voci)){
+    const pSki = el("div"), cS = el("div", "card");
+    const tiles = el("div", "tiles"), tile = el("div", "tile"); tile.append(el("b", "", "€ " + d.ski.tot), el("span", "", t("ski_tot"))); tiles.append(tile);
+    cS.append(tiles);
+    if(!d.ski.voci.length) cS.append(el("div", "vuoto", t("no_ski")));
+    d.ski.voci.forEach(v=>{
+      const r = el("div", "row gara"), w = el("div");
+      const u = parola(v.u, { "gara":"uso_gara", "allenamento":"uso_all" }), g = parola(v.g, { "gigante":"disc_gig", "slalom":"disc_sl" });
+      w.append(el("div", "t", sk(v.t)), el("div", "q", data(v.d) + (v.u || v.g ? " · " + [u, g].filter(Boolean).join(" · ") : "")));
+      r.append(w, el("b", "", "€ " + v.eur)); cS.append(r);
+    });
+    pSki.append(cS);
+    sezione("🎿", t("sec_ski"), pSki).forEach(x=>frag.append(x));
+  }
+
+  // GARE
+  const pGare = el("div");
+  if(snapGare && snapGare.exists() && (snapGare.data().gare || []).length){
+    const cal = snapGare.data(), oggi = new Date(); oggi.setHours(0,0,0,0);
+    const dt = s => new Date(s + "T00:00:00");
+    const fine = x => x.a || x.d;
+    const futuro = x => dt(fine(x)) >= oggi;
+    const breve = x => dt(x).toLocaleDateString(LOC[lang], { weekday:"short", day:"numeric", month:"short" });
+    const quando = x => (!x.a || x.a===x.d) ? breve(x.d) : breve(x.d) + " – " + breve(x.a);
+    const prossima = cal.gare.find(x=>x.tipo==="gara" && futuro(x));
+    if(prossima){
+      const gg = Math.round((dt(prossima.d) - oggi) / 86400000);
+      const n = el("div", "next"); n.append(el("small", "", t("next_race")), el("b", "", prossima.titolo), el("span", "", quando(prossima) + " · " + (gg<=0 ? t("in_progress") : gg===1 ? t("tomorrow") : t("in_days", { n: gg }))));
+      pGare.append(n);
+    }
+    const c4 = el("div", "card"); c4.append(el("h2", "", t("all_races")));
+    let mese = "";
+    cal.gare.forEach(x=>{
+      const m = x.d.slice(0,7);
+      if(m!==mese){ mese = m; c4.append(el("div", "mese", cap(new Date(m + "-01T00:00:00").toLocaleDateString(LOC[lang], { month:"long" })) + " " + m.slice(0,4))); }
+      const r = el("div", "row gara" + (futuro(x) ? "" : " passata")); const w = el("div");
+      w.append(el("div", "t", x.titolo), el("div", "q", quando(x) + (x.tipo==="festa" ? " · " + t("holiday") : "") + (x.note ? " · " + x.note : "")));
+      r.append(w); c4.append(r);
+    });
+    if(cal.pdfId){ const b = el("button", "pdfbtn", t("pdf_cal")); b.addEventListener("click", ()=>apriPdf({ id:cal.pdfId, g:t("cal_pdf_title"), f:cal.pdfNome || "", rcs:[] })); c4.append(b); }
+    else if(cal.pdf){ const a = el("a", "btn", t("pdf_cal")); a.href = cal.pdf; a.target = "_blank"; c4.append(a); }
+    pGare.append(c4);
+  } else {
+    pGare.append(el("div", "card vuoto", t("cal_na")));
+  }
+  sezione("🏁", t("sec_races"), pGare).forEach(x=>frag.append(x));
+
+  // ORDINE DI PARTENZA e CLASSIFICHE (solo lettura)
+  [["🚦", t("sec_start"), d.partenze || [], "partenza"], ["🏆", t("sec_class"), d.classifiche || [], "classifica"]].forEach(([ic, tit, lista, tipo])=>{
+    const pn = el("div");
+    if(!lista.length) pn.append(el("div", "card vuoto", t("nothing")));
+    lista.forEach(it=>{
+      const c = el("div", "card");
+      c.append(el("div", "gname", it.g), el("div", "sub", it.f));
+      const r = el("div", "res");
+      if(!it.m){ r.append(document.createTextNode(t("not_in"))); }
+      else if(tipo==="partenza"){
+        r.append(document.createTextNode(t("bib", { n: it.m.p || "—" })));
+        if(it.m.cat) r.append(el("small", "", categoria(it.m.cat)));
+      } else if(it.m.st){
+        const b = el("span", "bad", statoGara(it.m.st) + (it.m.mot ? " · " + motivo(it.m.mot) : "")); r.append(b);
+        if(it.m.cat) r.append(el("small", "", categoria(it.m.cat)));
+      } else {
+        r.append(document.createTextNode((it.m.pos ? t("pos", { p: it.m.pos }) : "") + t("time") + " " + it.m.t + " "));
+        if(it.m.gap) r.append(el("span", "gp", it.m.gap));
+        const sm = el("small", "", (it.m.cat ? categoria(it.m.cat) : "") + (it.m.a && it.m.pa ? " · " + t("born", { a: it.m.a, p: it.m.pa, n: it.m.na }) : "") + (it.m.ga ? " · " + it.m.ga : ""));
+        r.append(sm);
+      }
+      c.append(r);
+      if(it.pdf){ const b = el("button", "pdfbtn", t("open_pdf")); b.addEventListener("click", ()=>apriPdf(it)); c.append(b); }
+      pn.append(c);
+    });
+    sezione(ic, tit, pn).forEach(x=>frag.append(x));
+  });
+
+  // NUMERI UTILI (solo lettura)
+  { const pNum = el("div"), staff = (snapNum && snapNum.exists() && snapNum.data().staff) || [];
+    if(!staff.length) pNum.append(el("div", "card vuoto", t("no_num")));
+    staff.forEach(p=>{
+      const c = el("div", "card");
+      c.append(el("div", "gname", p.n));
+      if(p.note) c.append(el("div", "sub", p.note));
+      c.append(el("div", "sub", p.t));
+      const tel = el("a", "btn", t("call")); tel.href = "tel:" + String(p.t).replace(/[^\d+]/g, "").replace(/^00/, "+");
+      const wa = el("a", "btn", t("wa")); wa.href = "https://wa.me/" + String(p.w || "").replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener";
+      c.append(tel, wa); pNum.append(c);
+    });
+    sezione("📞", t("sec_num"), pNum).forEach(x=>frag.append(x)); }
+
+  // OBIETTIVO: scritto dall'allenatore in italiano; negli altri idiomi si traduce quando il genitore apre la sezione
+  const pObb = el("div"), cO = el("div", "card");
+  const testo = d.obiettivo && String(d.obiettivo).trim() ? String(d.obiettivo) : "";
+  let alAprireObb = null;
+  if(!testo) cO.append(el("div", "vuoto", t("no_goal")));
+  else if(lang === "it") cO.append(el("div", "obiettivo", testo));
+  else {
+    const box = el("div"); cO.append(box);
+    box.append(el("div", "vuoto", t("tr_loading")));
+    alAprireObb = ()=>{
+      traduci(testo, lang).then(tr=>{
+        if(gen !== renderGen) return;
+        let mostraTr = true;
+        const txt = el("div", "obiettivo", tr), nota = el("div", "trnote", t("tr_auto")), btn = el("button", "trbtn", t("tr_show_orig"));
+        btn.addEventListener("click", ()=>{
+          mostraTr = !mostraTr;
+          txt.textContent = mostraTr ? tr : testo;
+          btn.textContent = mostraTr ? t("tr_show_orig") : t("tr_show_tr");
+          nota.style.display = mostraTr ? "" : "none";
+        });
+        box.replaceChildren(txt, nota, btn);
+      }).catch(()=>{
+        if(gen !== renderGen) return;
+        box.replaceChildren(el("div", "obiettivo", testo), el("div", "trnote", t("tr_fail")));
+      });
+    };
+  }
+  pObb.append(cO);
+  sezione("🎯", t("sec_goal"), pObb, alAprireObb).forEach(x=>frag.append(x));
+
+  const ag = d.aggiornato ? new Date(d.aggiornato) : null;
+  frag.append(el("div", "foot", ag ? t("upd", { d: ag.toLocaleDateString(LOC[lang], { day:"numeric", month:"long" }), h: ag.toLocaleTimeString(LOC[lang], { hour:"2-digit", minute:"2-digit" }) }) : ""));
+  out.replaceChildren(frag);
+  if(apertoIdx >= 0 && accordion[apertoIdx]) accordion[apertoIdx].apri();
+}
+
+// ---------- selettore di lingua ----------
+function disegnaLingue(){
+  const box = document.getElementById("langs");
+  box.replaceChildren();
+  Object.keys(NOMI_LINGUA).forEach(l=>{
+    const b = el("button", l===lang ? "on" : "", NOMI_LINGUA[l]);
+    b.setAttribute("lang", l);
+    b.addEventListener("click", ()=>{
+      if(l===lang) return;
+      lang = l; document.documentElement.lang = l;
+      try{ localStorage.setItem("genitori_lang", l); }catch(e){}
+      disegnaLingue();
+      if(ctx) disegna(); else if(erroreCorrente) errore(erroreCorrente); else out.replaceChildren(el("div", "card vuoto", t("loading")));
+    });
+    box.append(b);
+  });
+}
+document.documentElement.lang = lang;
+disegnaLingue();
+out.replaceChildren(el("div", "card vuoto", t("loading")));
+
+// ---------- avvio ----------
 const token = new URLSearchParams(location.search).get("c");
 if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
-  errore("Link non valido. Chiedi il link giusto a chi gestisce i pranzi.");
+  errore("badLink");
 } else {
   try{
     db = getFirestore(initializeApp(firebaseConfig));
@@ -181,171 +601,14 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
       getDoc(doc(db, "genitori", "calendario-gare")).catch(()=>null),
       getDoc(doc(db, "genitori", "numeri-utili")).catch(()=>null)
     ]);
-    if(!snap.exists()){ errore("Questo link non è ancora attivo o non è più valido. Chiedi un nuovo link a chi gestisce i pranzi."); }
+    if(!snap.exists()){ errore("inactive"); }
     else{
-      const d = snap.data();
-      const frag = document.createDocumentFragment();
-
-      // più figli: pulsanti per passare dall'uno all'altro
-      if(Array.isArray(d.fratelli) && d.fratelli.length > 1){
-        const fr = el("div", "frat");
-        d.fratelli.forEach(f=>{
-          if(!/^[A-Za-z0-9]{16,64}$/.test(String(f.t))) return;
-          const b = el("button", f.t===token ? "on" : "", String(f.n).toLowerCase().replace(/(^|\s)\S/g, x=>x.toUpperCase()));
-          b.addEventListener("click", ()=>{ if(f.t!==token) location.href = location.pathname + "?c=" + f.t; });
-          fr.append(b);
-        });
-        frag.append(fr);
-      }
-
-      // nome del bambino
-      // colore della scheda: rosso se manca un pagamento (prevale su tutto), arancione se i pasti stanno finendo, verde se è tutto a posto
-      const accTot = (Array.isArray(d.accGare) ? d.accGare : []).reduce((x,v)=>x+(Number(v.eur)||0), 0);
-      const mancaPranzi = (!(d.pagato > 0) && d.consumati > 0) || d.stato.code === "PAGARE", mancaAcc = !(accTot > 0);
-      let sem, semTxt;
-      if(mancaPranzi || mancaAcc){ sem = "bad"; semTxt = "Pagare: " + (mancaPranzi && mancaAcc ? "pranzi e acconto gare" : mancaPranzi ? "pranzi" : "acconto gare"); }
-      else if(d.stato.code === "RICARICARE"){ sem = "warn"; semTxt = "Controllare pasti"; }
-      else { sem = "ok"; semTxt = "Tutto pagato"; }
-      const c0 = el("div", "card sem sem-" + sem);
-      c0.append(el("div", "name", d.nome), el("div", "sub", "Stagione " + d.stagione), el("div", "semtxt", semTxt));
-      frag.append(c0);
-
-      // PRANZI: resoconto, versamenti, giorni in cui ha mangiato
-      const pPranzi = el("div");
-      const r1 = el("div", "card");
-      r1.append(el("span", "badge " + d.stato.code, d.stato.label), el("div", "detail", d.stato.detail));
-      const t = el("div", "tiles");
-      [[d.rimanenti, "pasti rimanenti"], ["€ " + d.pagato, "versati"], [d.consumati, "pasti mangiati"]].forEach(([v, l])=>{ const x = el("div", "tile"); x.append(el("b", "", String(v)), el("span", "", l)); t.append(x); });
-      r1.append(t, el("div", "sub", "Ogni pasto costa € " + d.prezzo + "."));
-      pPranzi.append(r1);
-      const r2 = el("div", "card"); r2.append(el("h2", "", "Versamenti"));
-      if(!d.versamenti.length) r2.append(el("div", "vuoto", "Nessun versamento registrato."));
-      d.versamenti.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); r2.append(r); });
-      pPranzi.append(r2);
-      // giorni in cui ha mangiato: si apre toccando il titolo
-      const r3 = el("div", "card");
-      const h3 = el("button", "tgl"); h3.append(el("span", "", "Giorni in cui ha mangiato (" + d.giorni.length + ")"), el("span", "chev", "⌄"));
-      const l3 = el("div", "tgl-list");
-      if(!d.giorni.length) l3.append(el("div", "vuoto", "Nessun pasto registrato."));
-      d.giorni.forEach(g=>{ const r = el("div", "row"); r.append(el("span", "", data(g)), el("span", "", "€ " + d.prezzo)); l3.append(r); });
-      h3.addEventListener("click", ()=>{ const ap = r3.classList.toggle("aperto"); h3.setAttribute("aria-expanded", ap ? "true" : "false"); });
-      r3.append(h3, l3);
-      pPranzi.append(r3);
-      sezione("🍽️", "Pranzi", pPranzi).forEach(x=>frag.append(x));
-
-      // ACCONTO GARE: scheda a parte, visibile subito nella home
-      { const acc = Array.isArray(d.accGare) ? d.accGare : [], pAcc = el("div"), cA = el("div", "card");
-        const tot = acc.reduce((x,v)=>x+(Number(v.eur)||0), 0);
-        const tl = el("div", "tiles"), tile = el("div", "tile"); tile.append(el("b", "", "€ " + tot), el("span", "", "versati per le gare")); tl.append(tile);
-        cA.append(tl);
-        if(!acc.length) cA.append(el("div", "vuoto", "Nessun acconto gare registrato."));
-        acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); cA.append(r); });
-        pAcc.append(cA);
-        sezione("💳", "Acconto gare", pAcc).forEach(x=>frag.append(x)); }
-
-      // SKI ROOM: solo se l'allenatore l'ha reso visibile
-      if(d.ski && Array.isArray(d.ski.voci)){
-        const pSki = el("div"), cS = el("div", "card");
-        const tl = el("div", "tiles"), tile = el("div", "tile"); tile.append(el("b", "", "€ " + d.ski.tot), el("span", "", "totale Ski room")); tl.append(tile);
-        cS.append(tl);
-        if(!d.ski.voci.length) cS.append(el("div", "vuoto", "Nessun servizio registrato."));
-        d.ski.voci.forEach(v=>{
-          const r = el("div", "row gara"), w = el("div");
-          w.append(el("div", "t", v.t), el("div", "q", data(v.d) + (v.u || v.g ? " · " + [v.u, v.g].filter(Boolean).join(" · ") : "")));
-          r.append(w, el("b", "", "€ " + v.eur)); cS.append(r);
-        });
-        pSki.append(cS);
-        sezione("🎿", "Ski room", pSki).forEach(x=>frag.append(x));
-      }
-
-      // GARE: prossima gara e calendario completo
-      const pGare = el("div");
-      if(snapGare && snapGare.exists() && (snapGare.data().gare || []).length){
-        const cal = snapGare.data(), oggi = new Date(); oggi.setHours(0,0,0,0);
-        const dt = s => new Date(s + "T00:00:00");
-        const fine = x => x.a || x.d;
-        const futuro = x => dt(fine(x)) >= oggi;
-        const breve = x => dt(x).toLocaleDateString("it-IT", { weekday:"short", day:"numeric", month:"short" });
-        const quando = x => (!x.a || x.a===x.d) ? breve(x.d) : breve(x.d) + " – " + breve(x.a);
-        const prossima = cal.gare.find(x=>x.tipo==="gara" && futuro(x));
-        if(prossima){
-          const gg = Math.round((dt(prossima.d) - oggi) / 86400000);
-          const n = el("div", "next"); n.append(el("small", "", "PROSSIMA GARA"), el("b", "", prossima.titolo), el("span", "", quando(prossima) + " · " + (gg<=0 ? "in corso" : gg===1 ? "domani" : "tra " + gg + " giorni")));
-          pGare.append(n);
-        }
-        const c4 = el("div", "card"); c4.append(el("h2", "", "Tutte le gare"));
-        let mese = "";
-        const MESI = ["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
-        cal.gare.forEach(x=>{
-          const m = x.d.slice(0,7);
-          if(m!==mese){ mese = m; c4.append(el("div", "mese", MESI[Number(m.slice(5,7))-1] + " " + m.slice(0,4))); }
-          const r = el("div", "row gara" + (futuro(x) ? "" : " passata")); const w = el("div");
-          w.append(el("div", "t", x.titolo), el("div", "q", quando(x) + (x.tipo==="festa" ? " · festività" : "") + (x.note ? " · " + x.note : "")));
-          r.append(w); c4.append(r);
-        });
-        if(cal.pdfId){ const b = el("button", "pdfbtn", "📄 Apri il calendario ufficiale (PDF)"); b.addEventListener("click", ()=>apriPdf({ id:cal.pdfId, g:"Calendario gare", f:cal.pdfNome || "", rcs:[] })); c4.append(b); }
-        else if(cal.pdf){ const a = el("a", "btn", "📄 Apri il calendario ufficiale (PDF)"); a.href = cal.pdf; a.target = "_blank"; c4.append(a); }
-        pGare.append(c4);
-      } else {
-        pGare.append(el("div", "card vuoto", "Il calendario gare non è ancora disponibile."));
-      }
-      sezione("🏁", "Gare", pGare).forEach(x=>frag.append(x));
-
-      // ORDINE DI PARTENZA e CLASSIFICHE: quello che carica l'allenatore (solo lettura)
-      [["🚦", "Ordine di partenza", d.partenze || [], "partenza"], ["🏆", "Classifiche", d.classifiche || [], "classifica"]].forEach(([ic, tit, lista, tipo])=>{
-        const pn = el("div");
-        if(!lista.length) pn.append(el("div", "card vuoto", "Per ora non c'è niente di caricato."));
-        lista.forEach(it=>{
-          const c = el("div", "card");
-          c.append(el("div", "gname", it.g), el("div", "sub", it.f));
-          const r = el("div", "res");
-          if(!it.m){ r.append(document.createTextNode("Non presente in questo elenco.")); }
-          else if(tipo==="partenza"){
-            r.append(document.createTextNode("Pettorale " + (it.m.p || "—")));
-            if(it.m.cat) r.append(el("small", "", it.m.cat));
-          } else if(it.m.st){
-            const b = el("span", "bad", it.m.st + (it.m.mot ? " · " + it.m.mot : "")); r.append(b);
-            if(it.m.cat) r.append(el("small", "", it.m.cat));
-          } else {
-            r.append(document.createTextNode((it.m.pos ? it.m.pos + "° · " : "") + "tempo " + it.m.t + " "));
-            if(it.m.gap) r.append(el("span", "gp", it.m.gap));
-            const sm = el("small", "", (it.m.cat ? it.m.cat : "") + (it.m.a && it.m.pa ? " · nati nel " + it.m.a + ": " + it.m.pa + "° su " + it.m.na : "") + (it.m.ga ? " · " + it.m.ga : ""));
-            r.append(sm);
-          }
-          c.append(r);
-          if(it.pdf){ const b = el("button", "pdfbtn", "📄 Apri il PDF"); b.addEventListener("click", ()=>apriPdf(it)); c.append(b); }
-          pn.append(c);
-        });
-        sezione(ic, tit, pn).forEach(x=>frag.append(x));
-      });
-
-      // NUMERI UTILI: i contatti dello staff (solo lettura)
-      { const pNum = el("div"), staff = (snapNum && snapNum.exists() && snapNum.data().staff) || [];
-        if(!staff.length) pNum.append(el("div", "card vuoto", "Per ora non ci sono numeri."));
-        staff.forEach(p=>{
-          const c = el("div", "card");
-          c.append(el("div", "gname", p.n));
-          if(p.note) c.append(el("div", "sub", p.note));
-          c.append(el("div", "sub", p.t));
-          const tel = el("a", "btn", "📞 Chiama"); tel.href = "tel:" + String(p.t).replace(/[^\d+]/g, "").replace(/^00/, "+");
-          const wa = el("a", "btn", "💬 WhatsApp"); wa.href = "https://wa.me/" + String(p.w || "").replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener";
-          c.append(tel, wa); pNum.append(c);
-        });
-        sezione("📞", "Numeri utili", pNum).forEach(x=>frag.append(x)); }
-
-      // OBIETTIVO: quello scritto sulla scheda del bambino
-      const pObb = el("div"), cO = el("div", "card");
-      if(d.obiettivo && String(d.obiettivo).trim()) cO.append(el("div", "obiettivo", String(d.obiettivo)));
-      else cO.append(el("div", "vuoto", "Per ora non è stato scritto nessun obiettivo."));
-      pObb.append(cO);
-      sezione("🎯", "Obiettivo", pObb).forEach(x=>frag.append(x));
-
-      const ag = d.aggiornato ? new Date(d.aggiornato) : null;
-      frag.append(el("div", "foot", ag ? "Aggiornato il " + ag.toLocaleDateString("it-IT", { day:"numeric", month:"long" }) + " alle " + ag.toLocaleTimeString("it-IT", { hour:"2-digit", minute:"2-digit" }) : ""));
-      out.replaceChildren(frag);
+      ctx = { d: snap.data(), snapGare, snapNum, token };
+      erroreCorrente = null;
+      disegna();
     }
   }catch(e){
-    errore("Non riesco a caricare i dati: controlla la connessione e riprova.");
+    errore("loadErr");
   }
 }
 </script>
