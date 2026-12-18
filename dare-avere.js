@@ -1,0 +1,519 @@
+// Pagina Dare / Avere con due sezioni:
+//  - Generale: voci dare/avere del club (con chi, descrizione, importo)
+//  - Atleti: elenco dei ragazzi e scheda conti di ciascuno (pranzi, acconto gare e Ski room in automatico + voci manuali, anche collegate tra atleti)
+// Compare nella home solo se il nome scelto su questo telefono è tra gli ammessi.
+// ATTENZIONE: è una protezione "di cortesia" (il nome lo scrive ciascuno sul proprio telefono), non una protezione vera.
+import {initializeApp, getApps, getApp} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
+import {getFirestore, doc, onSnapshot, runTransaction} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+
+// ---- impostazioni da modificare qui ----
+const AMMESSI = ["paolo", "erico"];   // basta una parola del nome: "Paolo" o "Paolo Rossi" vanno bene
+const CODICE = "";                    // facoltativo: un codice (es. "4821") chiesto una volta per telefono; vuoto = nessun codice
+// ----------------------------------------
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCt9D9Uomu3rNhDq1qDICuWnUdZJjmLlow",
+  authDomain: "gestionale-422df.firebaseapp.com",
+  projectId: "gestionale-422df",
+  storageBucket: "gestionale-422df.firebasestorage.app",
+  messagingSenderId: "821831582537",
+  appId: "1:821831582537:web:51bc9804bc708c24369098"
+};
+const app = getApps().length ? getApp() : initializeApp(FIREBASE_CONFIG);
+const db = getFirestore(app);
+const REF = doc(db, "pranzi", "dare-avere");      // voci del club
+const REF_C = doc(db, "pranzi", "conti-atleti");  // voci manuali dei conti atleti (tutte le stagioni)
+// i due documenti sono separati dai dati dell'app: non entrano nei backup né nella mail della domenica
+
+// ==PURE-START==
+const norm = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+const normK = t => String(t || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’`´]/g, "").replace(/\s+/g, " ").trim();
+const tondo = n => Math.round((Number(n) || 0) * 100) / 100;
+const fmt = n => tondo(n).toLocaleString("it-IT", { minimumFractionDigits:0, maximumFractionDigits:2 });
+const eur = n => new Intl.NumberFormat("it-IT", { style:"currency", currency:"EUR" }).format(Number(n) || 0);
+const dIt = d => d ? String(d).split("-").reverse().join("/") : "";
+const cap = s => String(s || "").toLowerCase().replace(/(^|[\s'-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+const chiave = p => normK((p.cognome || "") + " " + (p.nome || ""));
+const opposto = l => l === "dare" ? "avere" : "dare";
+function nomeAmmesso(nome, ammessi){ return norm(nome).split(" ").some(p => ammessi.indexOf(p) >= 0); }
+function importo(v){
+  let s = String(v).trim().replace(/\s/g, "").replace(/€/g, "");
+  if(s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");          // 1.250,50
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");            // 1.250 = milleduecentocinquanta
+  const n = Number(s);
+  return isFinite(n) && n > 0 ? tondo(n) : 0;
+}
+
+// ----- Generale: voci del club -----
+// somma di dare e avere; il saldo è avere - dare (positivo = ci devono dei soldi)
+function totali(lista){
+  const r = { dare:0, avere:0 };
+  lista.forEach(x => { if(x.tipo === "dare") r.dare += Number(x.eur) || 0; else r.avere += Number(x.eur) || 0; });
+  r.dare = tondo(r.dare); r.avere = tondo(r.avere); r.saldo = tondo(r.avere - r.dare);
+  return r;
+}
+function perPersona(lista){
+  const g = {};
+  lista.forEach(x => { const k = norm(x.chi) || "(senza nome)"; (g[k] = g[k] || { nome: x.chi || "(senza nome)", righe: [] }).righe.push(x); });
+  return Object.keys(g).map(k => ({ k, nome:g[k].nome, righe:g[k].righe.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0), t:totali(g[k].righe) }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity:"base" }));
+}
+function csv(lista){
+  const q = s => '"' + String(s == null ? "" : s).replace(/"/g, '""') + '"';
+  return ["Data;Con chi;Descrizione;Tipo;Importo"].concat(lista.slice().sort((a, b) => a.d < b.d ? -1 : 1).map(x =>
+    [dIt(x.d), q(x.chi), q(x.desc), x.tipo === "dare" ? "Dare" : "Avere", String(x.eur).replace(".", ",")].join(";"))).join("\n");
+}
+
+// ----- Atleti: conti per atleta -----
+// righe automatiche dalla parte pranzi/ski room/acconto gare dell'app (non si modificano qui)
+function righeAuto(p, prezzo){
+  const r = [];
+  const pasti = Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length;
+  const pagato = tondo(p.pagato), ski = tondo((p.skiLog || []).reduce((t, x) => t + (Number(x.eur) || 0), 0));
+  if(pagato) r.push({ desc:"Versamenti pranzi", lato:"avere", eur:pagato, tag:"dai pranzi" });
+  if(pasti) r.push({ desc:"Pranzi mangiati (" + pasti + " × " + fmt(prezzo) + ")", lato:"dare", eur:tondo(pasti * prezzo), tag:"dai pranzi" });
+  if(ski) r.push({ desc:"Ski room (" + (p.skiLog || []).length + (((p.skiLog || []).length === 1) ? " trattamento" : " trattamenti") + ")", lato:"dare", eur:ski, tag:"ski room" });
+  (p.accGare || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(v => {
+    if(Number(v.eur) > 0) r.push({ desc:"Acconto gare", d:v.d, lato:"avere", eur:tondo(v.eur), tag:"acconto gare" });
+  });
+  return r;
+}
+// conto di un atleta: righe automatiche + voci manuali (non cancellate) della stagione
+function conto(p, voci, prezzo, st){
+  const k = chiave(p);
+  const auto = righeAuto(p, prezzo);
+  const man = voci.filter(x => x.st === st && x.a === k && !x.del).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  let dare = 0, avere = 0;
+  auto.concat(man).forEach(x => { if(x.lato === "dare") dare += Number(x.eur) || 0; else avere += Number(x.eur) || 0; });
+  dare = tondo(dare); avere = tondo(avere);
+  const resto = tondo((Number(p.pagato) || 0) - ((Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length) * prezzo) - ((p.skiLog || []).reduce((t, x) => t + (Number(x.eur) || 0), 0)));
+  return { auto, man, dare, avere, tot: tondo(dare - avere), restoPranzi: resto > 0 ? resto : 0 };
+}
+// nuova voce (ed eventuale voce speculare sull'altro atleta, stessa "lid")
+function creaVoci(o){
+  const base = { st:o.st, d:o.d, desc:o.desc, eur:o.eur, by:o.by, t:o.t, del:false };
+  const v = [Object.assign({ id:o.id, a:o.a, lato:o.lato, altro:o.altro || "", lid:o.altro ? o.id : "" }, base)];
+  if(o.altro) v.push(Object.assign({ id:o.id2, a:o.altro, lato:opposto(o.lato), altro:o.a, lid:o.id }, base));
+  return v;
+}
+// modifica: la voce collegata dell'altro atleta segue (importo, data, descrizione) con il lato opposto
+function aggiornaVoci(items, id, mod, by, t){
+  const x = items.find(y => y.id === id); if(!x) return items;
+  return items.map(y => {
+    if(y.id === id) return Object.assign({}, y, { desc:mod.desc, eur:mod.eur, d:mod.d, lato:mod.lato, mod:{ by, t } });
+    if(x.lid && y.lid === x.lid) return Object.assign({}, y, { desc:mod.desc, eur:mod.eur, d:mod.d, lato:opposto(mod.lato), mod:{ by, t } });
+    return y;
+  });
+}
+function segnaCancellata(items, id, flag, by, t){
+  const x = items.find(y => y.id === id); if(!x) return items;
+  return items.map(y => (y.id === id || (x.lid && y.lid === x.lid)) ? Object.assign({}, y, { del:flag, delBy:by, delT:t }) : y);
+}
+function csvSaldi(righe){
+  return ["Atleta;Dare;Avere;Totale"].concat(righe.map(r => [r.nome, String(r.dare).replace(".", ","), String(r.avere).replace(".", ","), String(r.tot).replace(".", ",")].join(";"))).join("\n");
+}
+// ==PURE-END==
+
+const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const $ = id => document.getElementById(id);
+const nomeOp = () => { try{ return localStorage.getItem("pranzi_operatore") || ""; }catch(e){ return ""; } };
+const oggi = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const ponte = () => window.pranziApp || null;
+
+// stato Generale
+let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone", filtro = "tutti", cerca = "", cestino = false, aperti = new Set(), delPending = null, delTimer = null;
+// stato Atleti
+let cVoci = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
+// pagina
+let aperta = false, sezione = "generale";
+
+async function scrivi(fn){
+  await runTransaction(db, async tx => {
+    const s = await tx.get(REF), cur = s.exists() ? (s.data().items || []) : [];
+    tx.set(REF, { items: fn(cur) });
+  });
+}
+async function cScrivi(fn){
+  await runTransaction(db, async tx => {
+    const s = await tx.get(REF_C), cur = s.exists() ? (s.data().items || []) : [];
+    tx.set(REF_C, { items: fn(cur) });
+  });
+}
+
+// =============== GENERALE ===============
+function disegnaRiepilogo(){
+  const att = items.filter(x => !x.del), t = totali(att);
+  const col = t.saldo > 0 ? "#1E8E4E" : t.saldo < 0 ? "#C0392B" : "var(--ink)";
+  const box = (titolo, val, colore) => '<div style="flex:1; background:#fff; border:1px solid var(--border); border-radius:14px; padding:10px 8px; text-align:center;"><div style="font-size:11px; font-weight:800; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.04em;">' + titolo + '</div><div style="font-size:17px; font-weight:800; margin-top:3px; color:' + colore + ';">' + esc(val) + '</div></div>';
+  $("daSum").innerHTML = '<div style="display:flex; gap:8px;">' + box("Da dare", eur(t.dare), "#C0392B") + box("Da avere", eur(t.avere), "#1E8E4E") + box("Saldo", (t.saldo > 0 ? "+" : "") + eur(t.saldo), col) + '</div>'
+    + '<div style="font-size:12px; color:var(--ink-soft); margin-top:6px;">Dare = soldi che dobbiamo dare noi · Avere = soldi che dobbiamo ricevere · Saldo = avere − dare</div>';
+  const nomi = [...new Set(att.map(x => x.chi).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it", { sensitivity:"base" }));
+  $("daChiList").innerHTML = nomi.map(n => '<option value="' + esc(n) + '">').join("");
+}
+function rigaHtml(x){
+  const segno = x.tipo === "dare" ? "−" : "+", colore = x.tipo === "dare" ? "#C0392B" : "#1E8E4E";
+  const azioni = x.del
+    ? '<button class="bk-mini" data-da-ripr="' + x.id + '">Ripristina</button>'
+    : '<button class="rg-btn" data-da-mod="' + x.id + '" title="Modifica">✎</button><button class="rg-btn" data-da-del="' + x.id + '" title="Elimina">' + (delPending === x.id ? "⚠️" : "🗑") + '</button>';
+  const ult = x.mod ? " · modificato da " + esc(x.mod.by) + " il " + esc(dIt(String(x.mod.t).slice(0, 10))) : "";
+  return '<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start; padding:9px 0; border-top:1px solid var(--border);">'
+    + '<div style="min-width:0;"><div style="font-size:14.5px; font-weight:600;">' + esc(x.desc || "(senza descrizione)") + '</div>'
+    + '<div style="font-size:12px; color:var(--ink-soft);">' + esc(dIt(x.d)) + (x.chi ? " · " + esc(x.chi) : "") + " · " + esc(x.by || "") + ult + '</div>'
+    + (delPending === x.id ? '<div style="font-size:12px; color:#B42318; font-weight:700;">Tocca di nuovo il cestino per eliminare</div>' : '') + '</div>'
+    + '<div style="display:flex; align-items:center; flex-shrink:0; gap:2px;"><b style="color:' + colore + '; white-space:nowrap;">' + segno + " " + esc(eur(x.eur)) + '</b>' + azioni + '</div></div>';
+}
+function disegnaLista(){
+  disegnaRiepilogo();
+  const q = norm(cerca);
+  let lista = items.filter(x => !!x.del === cestino).filter(x => filtro === "tutti" || x.tipo === filtro)
+    .filter(x => !q || norm((x.chi || "") + " " + (x.desc || "")).includes(q));
+  const el = $("daList");
+  if(!lista.length){ el.innerHTML = '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">' + (cestino ? "Il cestino è vuoto." : (items.some(x => !x.del) ? "Nessun risultato." : "Ancora nessuna voce: aggiungila qui sopra.")) + '</div>'; return; }
+  if(vista === "cronologia" || cestino){
+    el.innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:2px 12px;">' + lista.slice().sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0).map(rigaHtml).join("") + '</div>';
+    return;
+  }
+  el.innerHTML = perPersona(lista).map(p => {
+    const open = aperti.has(p.k) || !!q, s = p.t.saldo, col = s > 0 ? "#1E8E4E" : s < 0 ? "#C0392B" : "var(--ink-soft)";
+    return '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; margin-bottom:8px; overflow:hidden;">'
+      + '<button data-da-grp="' + esc(p.k) + '" style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px; background:none; border:none; text-align:left; font:inherit; color:inherit; cursor:pointer;">'
+      + '<div><div style="font-weight:800; font-size:15px;">' + esc(p.nome) + '</div><div style="font-size:12px; color:var(--ink-soft);">' + p.righe.length + (p.righe.length === 1 ? " voce" : " voci") + ' · dare ' + esc(eur(p.t.dare)) + ' · avere ' + esc(eur(p.t.avere)) + '</div></div>'
+      + '<div style="display:flex; align-items:center; gap:6px;"><b style="color:' + col + ';">' + (s > 0 ? "+" : "") + esc(eur(s)) + '</b><span>' + (open ? "⌃" : "⌄") + '</span></div></button>'
+      + (open ? '<div style="padding:0 12px 4px;">' + p.righe.map(rigaHtml).join("") + '</div>' : '') + '</div>';
+  }).join("");
+}
+function chip(on){ return "sr-chip" + (on ? " on" : ""); }
+function disegnaControlli(){
+  $("daTipoDare").className = chip(tipoForm === "dare"); $("daTipoAvere").className = chip(tipoForm === "avere");
+  $("daVP").className = chip(vista === "persone"); $("daVC").className = chip(vista === "cronologia");
+  $("daFT").className = chip(filtro === "tutti"); $("daFD").className = chip(filtro === "dare"); $("daFA").className = chip(filtro === "avere");
+  $("daCest").textContent = cestino ? "← Torna all'elenco" : "🗑 Cancellate";
+  $("daSalva").textContent = editId ? "Salva modifica" : "Aggiungi";
+  $("daAnnulla").style.display = editId ? "" : "none";
+}
+function svuotaForm(){
+  editId = null; tipoForm = "dare";
+  $("daChi").value = ""; $("daDesc").value = ""; $("daImp").value = ""; $("daData").value = oggi(); $("daErr").textContent = "";
+  disegnaControlli();
+}
+async function salva(){
+  const chi = $("daChi").value.trim(), desc = $("daDesc").value.trim(), imp = importo($("daImp").value), d = $("daData").value || oggi();
+  if(!imp){ $("daErr").textContent = "Scrivi un importo valido."; return; }
+  if(!chi && !desc){ $("daErr").textContent = "Scrivi almeno con chi o una descrizione."; return; }
+  $("daErr").textContent = "";
+  const by = nomeOp() || "?", t = new Date().toISOString(), id = editId;
+  try{
+    if(id) await scrivi(c => c.map(x => x.id === id ? Object.assign({}, x, { chi, desc, eur:imp, tipo:tipoForm, d, mod:{ by, t } }) : x));
+    else await scrivi(c => c.concat([{ id:nuovoId(), d, chi, desc, eur:imp, tipo:tipoForm, by, t, del:false }]));
+    svuotaForm();
+  }catch(e){ $("daErr").textContent = "Non salvato: controlla la connessione e riprova."; }
+}
+function modifica(id){
+  const x = items.find(y => y.id === id); if(!x) return;
+  editId = id; tipoForm = x.tipo;
+  $("daChi").value = x.chi || ""; $("daDesc").value = x.desc || ""; $("daImp").value = String(x.eur).replace(".", ","); $("daData").value = x.d || oggi();
+  disegnaControlli(); $("daOverlay").scrollTop = 0;
+}
+async function elimina(id){
+  const by = nomeOp() || "?", t = new Date().toISOString();
+  try{ await scrivi(c => c.map(x => x.id === id ? Object.assign({}, x, { del:true, delBy:by, delT:t }) : x)); }catch(e){ $("daErr").textContent = "Non eliminato: controlla la connessione."; }
+}
+async function ripristina(id){
+  try{ await scrivi(c => c.map(x => x.id === id ? Object.assign({}, x, { del:false }) : x)); }catch(e){ $("daErr").textContent = "Non ripristinato: controlla la connessione."; }
+}
+async function copiaTesto(txt){
+  let ok = false;
+  try{ await navigator.clipboard.writeText(txt); ok = true; }catch(e){}
+  if(!ok){ try{ const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "position:fixed; opacity:0;"; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); }catch(e){} }
+  return ok;
+}
+async function copiaElenco(){
+  const ok = await copiaTesto(csv(items.filter(x => !x.del)));
+  $("daErr").textContent = ok ? "Elenco copiato: incollalo in Excel o in una nota (colonne separate da ;)." : "Copia non riuscita.";
+}
+
+// =============== ATLETI ===============
+function atleti(){
+  const b = ponte(); if(!b) return [];
+  return b.people().slice().sort((a, c) => (a.cognome || "").localeCompare(c.cognome || "", "it", { sensitivity:"base" }) || (a.nome || "").localeCompare(c.nome || "", "it", { sensitivity:"base" }));
+}
+const nomeCompleto = p => cap((p.cognome || "") + " " + (p.nome || ""));
+function atletaDa(k){ return atleti().find(p => chiave(p) === k); }
+function contoDi(p){ const b = ponte(); return conto(p, cVoci, b.prezzo(), b.stagione()); }
+function badge(tot){
+  if(tot > 0) return '<span style="font-weight:800; color:#C0392B;">Da pagare ' + esc(eur(tot)) + '</span>';
+  if(tot < 0) return '<span style="font-weight:800; color:#1E8E4E;">Da restituire ' + esc(eur(-tot)) + '</span>';
+  return '<span style="font-weight:700; color:var(--ink-soft);">In pari</span>';
+}
+function cDisegnaElenco(){
+  if(!ponte()){ $("cvRighe").innerHTML = '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Dati dell\'app non disponibili: ricarica la pagina.</div>'; return; }
+  const q = normK(cCerca), tutti = atleti().map(p => ({ p, c:contoDi(p) }));
+  const daPagare = tondo(tutti.reduce((t, x) => t + (x.c.tot > 0 ? x.c.tot : 0), 0)), daRest = tondo(tutti.reduce((t, x) => t + (x.c.tot < 0 ? -x.c.tot : 0), 0));
+  const box = (tit, val, col) => '<div style="flex:1; background:#fff; border:1px solid var(--border); border-radius:14px; padding:10px 8px; text-align:center;"><div style="font-size:11px; font-weight:800; color:var(--ink-soft); text-transform:uppercase;">' + tit + '</div><div style="font-size:18px; font-weight:800; margin-top:3px; color:' + col + ';">' + esc(val) + '</div></div>';
+  $("cvSum").innerHTML = '<div style="display:flex; gap:8px;">' + box("Da incassare", eur(daPagare), "#C0392B") + box("Da restituire", eur(daRest), "#1E8E4E") + '</div>';
+  const l = tutti.filter(x => !q || normK(nomeCompleto(x.p)).includes(q));
+  $("cvRighe").innerHTML = l.length ? l.map(x => '<button data-cv-apri="' + esc(chiave(x.p)) + '" style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:8px; text-align:left; font:inherit; color:inherit; cursor:pointer;">'
+    + '<div style="font-weight:700; font-size:15px;">' + esc(nomeCompleto(x.p)) + '</div><div style="font-size:13.5px; text-align:right;">' + badge(x.c.tot) + '</div></button>').join("")
+    : '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Nessun atleta trovato.</div>';
+}
+function cella(v){ return '<div style="text-align:right; font-variant-numeric:tabular-nums;">' + (v === "" ? "" : esc(v)) + '</div>'; }
+function cRigaTabella(r, tipo){
+  const bg = tipo === "auto" ? "background:#F4F7FD;" : tipo === "del" ? "background:#FBEAEA; opacity:.85;" : "";
+  const altro = r.altro ? atletaDa(r.altro) : null;
+  const desc = (r.desc || "") + (r.altro ? " (" + (altro ? cap(altro.cognome) : "?") + ")" : "");
+  const meta = [r.d ? dIt(r.d) : "", r.tag || "", tipo === "man" || tipo === "del" ? (r.by || "") : "", r.mod ? "modificata da " + r.mod.by : ""].filter(Boolean).join(" · ");
+  let az = "";
+  if(tipo === "man") az = '<button class="rg-btn" data-cv-mod="' + r.id + '" title="Modifica">✎</button><button class="rg-btn" data-cv-del="' + r.id + '" title="Elimina">' + (cDelPending === r.id ? "⚠️" : "🗑") + '</button>';
+  if(tipo === "del") az = '<button class="bk-mini" data-cv-ripr="' + r.id + '">Ripristina</button>';
+  return '<div style="display:grid; grid-template-columns:1fr 70px 70px; gap:6px; align-items:start; padding:9px 10px; border-top:1px solid var(--border); ' + bg + '">'
+    + '<div style="min-width:0;"><div style="font-size:14px; font-weight:600; word-break:break-word;">' + esc(desc) + '</div>'
+    + (meta ? '<div style="font-size:11.5px; color:var(--ink-soft);">' + esc(meta) + '</div>' : '')
+    + (cDelPending === r.id ? '<div style="font-size:12px; color:#B42318; font-weight:700;">Tocca di nuovo il cestino per eliminare</div>' : '')
+    + (az ? '<div style="margin-top:2px;">' + az + '</div>' : '') + '</div>'
+    + cella(r.lato === "dare" ? fmt(r.eur) : "") + cella(r.lato === "avere" ? "-" + fmt(r.eur) : "") + '</div>';
+}
+function cDisegnaScheda(){
+  const p = atletaDa(cSel); if(!p){ $("cvTab").innerHTML = '<div style="padding:14px;">Atleta non trovato in questa stagione.</div>'; $("cvTot").innerHTML = ""; return; }
+  const c = contoDi(p);
+  $("cvNome").textContent = (p.cognome || "") + " " + (p.nome || "");
+  const intest = '<div style="display:grid; grid-template-columns:1fr 70px 70px; gap:6px; padding:8px 10px; background:var(--blue-dark); color:#fff; font-size:12px; font-weight:800; border-radius:12px 12px 0 0;"><div>Voce</div><div style="text-align:right;">Dare</div><div style="text-align:right;">Avere</div></div>';
+  if(cCestino){
+    const del = cVoci.filter(x => x.st === ponte().stagione() && x.a === cSel && x.del);
+    const corpoD = del.length ? del.map(r => cRigaTabella(r, "del")).join("") : '<div style="padding:14px; font-size:13px; color:var(--ink-soft);">Nessuna voce cancellata.</div>';
+    $("cvTab").innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:12px; overflow:hidden;">' + intest + corpoD + '</div>';
+    $("cvTot").innerHTML = "";
+    return;
+  }
+  let corpo = c.auto.map(r => cRigaTabella(r, "auto")).join("") + c.man.map(r => cRigaTabella(r, "man")).join("");
+  if(!c.auto.length && !c.man.length) corpo = '<div style="padding:14px; font-size:13px; color:var(--ink-soft);">Ancora nessuna voce.</div>';
+  const sub = '<div style="display:grid; grid-template-columns:1fr 70px 70px; gap:6px; padding:9px 10px; border-top:2px solid var(--ink); font-weight:800;"><div>Somme</div>' + cella(fmt(c.dare)) + cella(c.avere ? "-" + fmt(c.avere) : "0") + '</div>';
+  $("cvTab").innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:12px; overflow:hidden;">' + intest + corpo + sub + '</div>';
+  const col = c.tot > 0 ? "#C0392B" : c.tot < 0 ? "#1E8E4E" : "var(--ink)";
+  const testo = c.tot > 0 ? "Da pagare " + eur(c.tot) : c.tot < 0 ? "A credito dell'atleta: da restituire " + eur(-c.tot) : "In pari";
+  $("cvTot").innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:12px; padding:12px; margin-top:10px; display:flex; justify-content:space-between; align-items:center;"><b style="letter-spacing:.03em;">TOTALE</b><b style="font-size:20px; color:' + col + ';">' + (c.tot > 0 ? "+" : "") + esc(fmt(c.tot)) + '</b></div>'
+    + '<div style="font-size:13px; font-weight:700; color:' + col + '; margin-top:6px;">' + esc(testo) + '</div>'
+    + (c.restoPranzi ? '<div style="font-size:12.5px; color:var(--ink-soft); margin-top:4px; line-height:1.45;">Dai pranzi restano ' + esc(eur(c.restoPranzi)) + ' non usati: sono già conteggiati e si scalano da quello che deve.</div>' : '')
+    + '<div style="font-size:12px; color:var(--ink-soft); margin-top:6px; line-height:1.45;">Dare = a carico dell\'atleta · Avere = a suo favore (con il segno −). Totale negativo = ha soldi da avere.</div>';
+}
+function cRiempiCollega(){
+  const s = $("cvLink"), cur = s.value;
+  s.innerHTML = '<option value="">Nessun collegamento</option>' + atleti().filter(p => chiave(p) !== cSel).map(p => '<option value="' + esc(chiave(p)) + '">' + esc(nomeCompleto(p)) + '</option>').join("");
+  s.value = cur;
+}
+function cDisegnaControlli(){
+  $("cvLatoD").className = chip(cLato === "dare"); $("cvLatoA").className = chip(cLato === "avere");
+  $("cvSalva").textContent = cEditId ? "Salva modifica" : "Aggiungi";
+  $("cvAnnulla").style.display = cEditId ? "" : "none";
+  $("cvCest").textContent = cCestino ? "← Torna alla scheda" : "🗑 Voci cancellate";
+  $("cvLink").disabled = !!cEditId;
+}
+function cSvuotaForm(){
+  cEditId = null; cLato = "dare";
+  $("cvDesc").value = ""; $("cvImp").value = ""; $("cvData").value = oggi(); $("cvLink").value = ""; $("cvErr").textContent = "";
+  cDisegnaControlli();
+}
+function cVai(v){
+  $("cvLista").style.display = v === "lista" ? "" : "none";
+  $("cvScheda").style.display = v === "scheda" ? "" : "none";
+  if(v === "lista"){ cSel = null; cDisegnaElenco(); }
+  else { cCestino = false; cDelPending = null; cRiempiCollega(); cSvuotaForm(); cDisegnaScheda(); }
+  $("daOverlay").scrollTop = 0;
+}
+function cRidisegna(){ if(!aperta || sezione !== "atleti") return; if(cSel) cDisegnaScheda(); else cDisegnaElenco(); }
+async function cSalva(){
+  const desc = $("cvDesc").value.trim(), imp = importo($("cvImp").value), d = $("cvData").value || oggi(), altro = $("cvLink").value;
+  if(!imp){ $("cvErr").textContent = "Scrivi un importo valido."; return; }
+  if(!desc){ $("cvErr").textContent = "Scrivi una descrizione (es. Acquisto attacchi)."; return; }
+  $("cvErr").textContent = "";
+  const by = nomeOp() || "?", t = new Date().toISOString(), id = cEditId, st = ponte().stagione();
+  try{
+    if(id) await cScrivi(c => aggiornaVoci(c, id, { desc, eur:imp, d, lato:cLato }, by, t));
+    else { const nuove = creaVoci({ st, a:cSel, altro, d, desc, eur:imp, lato:cLato, by, t, id:nuovoId(), id2:nuovoId() }); await cScrivi(c => c.concat(nuove)); }
+    cSvuotaForm();
+  }catch(e){ $("cvErr").textContent = "Non salvato: controlla la connessione e riprova."; }
+}
+function cModifica(id){
+  const x = cVoci.find(y => y.id === id); if(!x) return;
+  cEditId = id; cLato = x.lato;
+  $("cvDesc").value = x.desc || ""; $("cvImp").value = String(x.eur).replace(".", ","); $("cvData").value = x.d || oggi(); $("cvLink").value = x.altro || "";
+  cDisegnaControlli();
+  $("cvForm").scrollIntoView({ behavior:"smooth", block:"center" });
+}
+async function cCancella(id, flag){
+  const by = nomeOp() || "?", t = new Date().toISOString();
+  try{ await cScrivi(c => segnaCancellata(c, id, flag, by, t)); }catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
+}
+async function cCopiaSaldi(){
+  const righe = atleti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
+  const ok = await copiaTesto(csvSaldi(righe));
+  $("cvMsg").textContent = ok ? "Saldi copiati: incollali in Excel o in una nota (colonne separate da ;)." : "Copia non riuscita.";
+}
+
+// =============== APERTURA / CHIUSURA ===============
+function puoVedere(){ return nomeAmmesso(nomeOp(), AMMESSI); }
+function codiceOk(){ if(!CODICE) return true; try{ return localStorage.getItem("dare_ok") === CODICE; }catch(e){ return false; } }
+function mostraSezione(s){
+  sezione = s;
+  $("daGenerale").style.display = s === "generale" ? "" : "none";
+  $("daAtleti").style.display = s === "atleti" ? "" : "none";
+  $("daTabG").className = chip(s === "generale"); $("daTabA").className = chip(s === "atleti");
+  if(s === "atleti") cVai(cSel ? "scheda" : "lista");
+  $("daOverlay").scrollTop = 0;
+}
+function avvia(){
+  $("daGate").style.display = "none"; $("daBody").style.display = "";
+  svuotaForm();
+  if(unsub) unsub();
+  if(unsubC) unsubC();
+  $("daList").textContent = "Carico…";
+  unsub = onSnapshot(REF, s => { items = s.exists() ? (s.data().items || []) : []; disegnaLista(); },
+    () => { $("daList").textContent = "Non riesco a leggere i dati: controlla la connessione. Se il problema resta, le regole di Firebase potrebbero non permettere questo documento."; });
+  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cRidisegna(); },
+    () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
+  mostraSezione(sezione);
+}
+function apri(){
+  if(!puoVedere()) return;
+  aperta = true; $("daOverlay").style.display = "block";
+  if(codiceOk()) avvia();
+  else { $("daBody").style.display = "none"; $("daGate").style.display = ""; $("daCodice").value = ""; $("daGateErr").textContent = ""; }
+}
+function chiudi(){
+  aperta = false; $("daOverlay").style.display = "none";
+  if(unsub){ unsub(); unsub = null; } if(unsubC){ unsubC(); unsubC = null; }
+  items = []; cVoci = []; cSel = null; sezione = "generale";
+}
+
+function creaUI(){
+  if($("daOverlay")) return;
+  const campo = "width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff;";
+  const ov = document.createElement("div");
+  ov.id = "daOverlay";
+  ov.style.cssText = "display:none; position:fixed; inset:0; z-index:2200; background:var(--bg); overflow-y:auto; padding-bottom:calc(30px + env(safe-area-inset-bottom));";
+  ov.innerHTML = '<div style="display:flex; align-items:center; gap:12px; padding:calc(14px + env(safe-area-inset-top)) 16px 10px; background:var(--blue-dark); color:#fff;">'
+    + '<button id="daBack" style="background:rgba(255,255,255,.15); border:none; color:#fff; border-radius:10px; padding:9px 14px; font-size:14px; font-weight:800;">← Home</button>'
+    + '<div style="font-size:19px; font-weight:800;">Dare / Avere</div></div>'
+    + '<div id="daGate" style="display:none; margin:24px 16px; background:#fff; border:1px solid var(--border); border-radius:14px; padding:16px;">'
+    + '<div style="font-weight:800; margin-bottom:8px;">Inserisci il codice</div>'
+    + '<input id="daCodice" type="password" inputmode="numeric" autocomplete="off" style="width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border); font-size:16px;">'
+    + '<div id="daGateErr" style="color:#B42318; font-size:13px; min-height:16px; margin-top:6px;"></div>'
+    + '<button id="daGateOk" class="bk-btn">Entra</button></div>'
+    + '<div id="daBody" style="margin:14px 16px 0;">'
+    + '<div class="sr-chips" style="margin-bottom:14px;"><button id="daTabG" class="sr-chip on">💰 Generale</button><button id="daTabA" class="sr-chip">👥 Atleti</button></div>'
+
+    // ---- sezione Generale ----
+    + '<div id="daGenerale">'
+    + '<div id="daSum"></div>'
+    + '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:12px;">'
+    + '<input id="daChi" list="daChiList" placeholder="Con chi (persona o ditta)" autocomplete="off" style="' + campo + ' margin-bottom:8px;"><datalist id="daChiList"></datalist>'
+    + '<input id="daDesc" placeholder="Descrizione" style="' + campo + ' margin-bottom:8px;">'
+    + '<div style="display:flex; gap:8px; margin-bottom:8px;"><input id="daImp" inputmode="decimal" placeholder="Importo €" style="' + campo + ' flex:1; min-width:0;">'
+    + '<input id="daData" type="date" style="' + campo + ' flex:1; min-width:0;"></div>'
+    + '<div class="sr-chips" style="margin-bottom:8px;"><button id="daTipoDare" class="sr-chip">Dare (dobbiamo dare)</button><button id="daTipoAvere" class="sr-chip">Avere (dobbiamo ricevere)</button></div>'
+    + '<div id="daErr" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-bottom:6px;"></div>'
+    + '<div style="display:flex; gap:8px;"><button id="daSalva" class="bk-btn" style="margin:0; flex:1;">Aggiungi</button><button id="daAnnulla" class="bk-btn sec" style="margin:0; flex:1; display:none;">Annulla</button></div></div>'
+    + '<div class="sr-chips" style="margin-top:14px;"><button id="daVP" class="sr-chip">Per persona</button><button id="daVC" class="sr-chip">Cronologia</button></div>'
+    + '<div class="sr-chips" style="margin-top:8px;"><button id="daFT" class="sr-chip">Tutti</button><button id="daFD" class="sr-chip">Dare</button><button id="daFA" class="sr-chip">Avere</button></div>'
+    + '<input id="daCerca" placeholder="Cerca per nome o descrizione…" style="' + campo + ' border-radius:12px; font-size:14px; margin:10px 0;">'
+    + '<div id="daList"></div>'
+    + '<div style="display:flex; gap:8px; margin-top:14px;"><button id="daCopia" class="bk-btn sec" style="margin:0; flex:1;">📋 Copia elenco</button><button id="daCest" class="bk-btn sec" style="margin:0; flex:1;">🗑 Cancellate</button></div>'
+    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-top:12px;">Questa pagina non è inclusa nelle copie di sicurezza né nella mail della domenica: ogni tanto usa «Copia elenco» e conserva il testo.</div></div>'
+
+    // ---- sezione Atleti ----
+    + '<div id="daAtleti" style="display:none;">'
+    + '<div id="cvLista"><div id="cvSum"></div>'
+    + '<input id="cvCerca" placeholder="Cerca un atleta…" style="' + campo + ' margin:12px 0;">'
+    + '<div id="cvRighe"></div>'
+    + '<button id="cvCopia" class="bk-btn sec">📋 Copia i saldi di tutti</button>'
+    + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<div id="cvScheda" style="display:none;">'
+    + '<button id="cvIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Elenco atleti</button>'
+    + '<div id="cvNome" style="text-align:center; font-size:18px; font-weight:800; color:#B42318; letter-spacing:.03em; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:10px;"></div>'
+    + '<div id="cvTab"></div><div id="cvTot"></div>'
+    + '<div id="cvForm" style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:14px;">'
+    + '<div style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
+    + '<input id="cvDesc" placeholder="Descrizione (es. Acquisto attacco Marker)" style="' + campo + ' margin-bottom:8px;">'
+    + '<div style="display:flex; gap:8px; margin-bottom:8px;"><input id="cvImp" inputmode="decimal" placeholder="Importo €" style="' + campo + ' flex:1; min-width:0;"><input id="cvData" type="date" style="' + campo + ' flex:1; min-width:0;"></div>'
+    + '<div class="sr-chips" style="margin-bottom:8px;"><button id="cvLatoD" class="sr-chip">Dare (deve pagare)</button><button id="cvLatoA" class="sr-chip">Avere (ha a credito)</button></div>'
+    + '<label style="display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin:2px 0 4px;">Collega a un altro atleta (facoltativo)</label>'
+    + '<select id="cvLink" style="' + campo + ' margin-bottom:6px;"></select>'
+    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Esempio: Iezzi vende gli sci a Franzosi. Su Iezzi scrivi «Vendita Nordica 157», 200 €, <b>Avere</b>, collega Franzosi: su Franzosi compare da solo la stessa voce a <b>Dare</b>. Modificarla o cancellarla cambia anche l\'altra.</div>'
+    + '<div id="cvErr" style="font-size:13px; font-weight:700; color:#B42318; min-height:16px; margin-bottom:6px;"></div>'
+    + '<div style="display:flex; gap:8px;"><button id="cvSalva" class="bk-btn" style="margin:0; flex:1;">Aggiungi</button><button id="cvAnnulla" class="bk-btn sec" style="margin:0; flex:1; display:none;">Annulla</button></div></div>'
+    + '<button id="cvCest" class="bk-btn sec" style="margin-top:14px;">🗑 Voci cancellate</button></div></div>'
+    + '</div>';
+  document.body.appendChild(ov);
+
+  const home = document.querySelector(".home-grid");
+  if(home && !$("homeDareAvere")){
+    const b = document.createElement("button");
+    b.className = "home-btn"; b.id = "homeDareAvere"; b.style.display = "none";
+    b.innerHTML = '<span class="ico">💰</span><b>Dare/Avere</b><small>conti del club e degli atleti</small>';
+    const nuova = $("homeNuovaStag");
+    if(nuova) home.insertBefore(b, nuova); else home.appendChild(b);
+    b.addEventListener("click", apri);
+  }
+  $("daBack").addEventListener("click", chiudi);
+  $("daTabG").addEventListener("click", () => mostraSezione("generale"));
+  $("daTabA").addEventListener("click", () => mostraSezione("atleti"));
+  $("daGateOk").addEventListener("click", () => {
+    if($("daCodice").value.trim() === CODICE){ try{ localStorage.setItem("dare_ok", CODICE); }catch(e){} avvia(); }
+    else $("daGateErr").textContent = "Codice sbagliato.";
+  });
+
+  // Generale
+  $("daTipoDare").addEventListener("click", () => { tipoForm = "dare"; disegnaControlli(); });
+  $("daTipoAvere").addEventListener("click", () => { tipoForm = "avere"; disegnaControlli(); });
+  $("daSalva").addEventListener("click", salva);
+  $("daAnnulla").addEventListener("click", svuotaForm);
+  $("daVP").addEventListener("click", () => { vista = "persone"; cestino = false; disegnaControlli(); disegnaLista(); });
+  $("daVC").addEventListener("click", () => { vista = "cronologia"; cestino = false; disegnaControlli(); disegnaLista(); });
+  [["daFT", "tutti"], ["daFD", "dare"], ["daFA", "avere"]].forEach(([id, f]) => $(id).addEventListener("click", () => { filtro = f; disegnaControlli(); disegnaLista(); }));
+  $("daCerca").addEventListener("input", e => { cerca = e.target.value; disegnaLista(); });
+  $("daCopia").addEventListener("click", copiaElenco);
+  $("daCest").addEventListener("click", () => { cestino = !cestino; disegnaControlli(); disegnaLista(); });
+  $("daList").addEventListener("click", e => {
+    const g = e.target.closest("[data-da-grp]"), m = e.target.closest("[data-da-mod]"), d = e.target.closest("[data-da-del]"), r = e.target.closest("[data-da-ripr]");
+    if(g){ const k = g.dataset.daGrp; if(aperti.has(k)) aperti.delete(k); else aperti.add(k); disegnaLista(); return; }
+    if(m){ modifica(m.dataset.daMod); return; }
+    if(r){ ripristina(r.dataset.daRipr); return; }
+    if(d){
+      const id = d.dataset.daDel;
+      if(delPending === id){ clearTimeout(delTimer); delPending = null; elimina(id); }
+      else { delPending = id; disegnaLista(); clearTimeout(delTimer); delTimer = setTimeout(() => { delPending = null; disegnaLista(); }, 3500); }
+    }
+  });
+
+  // Atleti
+  $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
+  $("cvCopia").addEventListener("click", cCopiaSaldi);
+  $("cvRighe").addEventListener("click", e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } });
+  $("cvIndietro").addEventListener("click", () => cVai("lista"));
+  $("cvLatoD").addEventListener("click", () => { cLato = "dare"; cDisegnaControlli(); });
+  $("cvLatoA").addEventListener("click", () => { cLato = "avere"; cDisegnaControlli(); });
+  $("cvSalva").addEventListener("click", cSalva);
+  $("cvAnnulla").addEventListener("click", cSvuotaForm);
+  $("cvCest").addEventListener("click", () => { cCestino = !cCestino; cDisegnaControlli(); cDisegnaScheda(); });
+  $("cvTab").addEventListener("click", e => {
+    const m = e.target.closest("[data-cv-mod]"), d = e.target.closest("[data-cv-del]"), r = e.target.closest("[data-cv-ripr]");
+    if(m){ cModifica(m.dataset.cvMod); return; }
+    if(r){ cCancella(r.dataset.cvRipr, false); return; }
+    if(d){
+      const id = d.dataset.cvDel;
+      if(cDelPending === id){ clearTimeout(cDelTimer); cDelPending = null; cCancella(id, true); }
+      else { cDelPending = id; cDisegnaScheda(); clearTimeout(cDelTimer); cDelTimer = setTimeout(() => { cDelPending = null; cDisegnaScheda(); }, 3500); }
+    }
+  });
+}
+
+// il pulsante nella home compare (o sparisce) in base al nome scelto su questo telefono
+function controllaNome(){
+  const b = $("homeDareAvere"); if(!b) return;
+  const ok = puoVedere();
+  b.style.display = ok ? "" : "none";
+  if(!ok && aperta) chiudi();
+}
+if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", creaUI); else creaUI();
+// pranzi, versamenti e acconti si cambiano in altre pagine dell'app: la sezione Atleti si aggiorna da sola
+setInterval(() => { controllaNome(); cRidisegna(); }, 2500);
