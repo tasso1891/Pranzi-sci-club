@@ -453,6 +453,7 @@ function creaUI(){
     const nuova = $("homeNuovaStag");
     if(nuova) home.insertBefore(b, nuova); else home.appendChild(b);
     b.addEventListener("click", apri);
+    controllaNome();
   }
   $("daBack").addEventListener("click", chiudi);
   $("daTabG").addEventListener("click", () => mostraSezione("generale"));
@@ -516,4 +517,8 @@ function controllaNome(){
 }
 if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", creaUI); else creaUI();
 // pranzi, versamenti e acconti si cambiano in altre pagine dell'app: la sezione Atleti si aggiorna da sola
-setInterval(() => { controllaNome(); cRidisegna(); }, 2500);
+setInterval(controllaNome, 600);
+setInterval(cRidisegna, 2500);
+document.addEventListener("visibilitychange", controllaNome);
+window.addEventListener("pageshow", controllaNome);
+window.addEventListener("focus", controllaNome);
