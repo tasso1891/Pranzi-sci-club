@@ -207,8 +207,8 @@ function pianoImport(righe, persone, esterni, esistenti, st, opz){
         if(opz && opz.mercatino){ altro = merc || "MERCATINO ESTERNI"; if(!merc) r.nuovoMerc = true; }
       } else if(!altro && r.senzaLink.indexOf(collega) < 0) r.senzaLink.push(collega);
     }
-    if(visti.some(x => x.a === a && x.desc === desc && tondo(x.eur) === eur && x.lato === lato)){ r.doppie++; return; }
-    visti.push({ a, desc, eur, lato });
+    if(visti.some(x => x.a === a && x.desc === desc && tondo(x.eur) === eur && x.lato === lato && (x.altro || "") === altro)){ r.doppie++; return; }
+    visti.push({ a, desc, eur, lato, altro });
     r.voci.push({ a, altro, lato, desc, eur });
     const t = r.totali[a] = r.totali[a] || { dare:0, avere:0 };
     t[lato] = tondo(t[lato] + eur);
