@@ -3473,7 +3473,19 @@ function renderCartelle(){
       + (lista.length ? lista.map(c=>`<div class="gr-card" style="margin-top:10px; border-left-color:var(--blue);"><button class="gr-head" data-gfopen="${c.id}"><div class="gr-t">📁 ${skEsc(c.nome)}</div><div class="gr-d">${(c.files||[]).length} ${(c.files||[]).length===1 ? "PDF" : "PDF"} · creata il ${fmtFull(c.creata)}</div></button></div>`).join("") : `<div class="empty" style="margin:14px 16px;">Nessuna cartella: scrivi un nome e tocca “+ Crea”.</div>`);
     return;
   }
-  box.innerHTML = `<div style="display:flex; align-items:center; gap:8px; margin:14px 16px 0;"><button class="quick-day-btn" data-gfback="1">← Cartelle</button><div class="gr-t" style="flex:1; min-width:0;">📁 ${skEsc(aperta.nome)}</div></div>
+  let garaBox = "";
+  if(t==="partenza"){
+    const calendario = gare().filter(g=>g.tipo==="gara").sort((a,b)=> a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+    const sel = calendario.find(g=>g.id===aperta.garaId), fee = sel && Number(String(sel.iscrizione||"").replace(",", ".")) > 0;
+    const iscritti = new Set((aperta.files||[]).flatMap(f=>(f.atleti||[]).map(a=>a.n))).size;
+    const hint = !sel ? "Scegli la gara: gli atleti trovati nei PDF di questa cartella risultano iscritti e la tariffa iscrizione viene addebitata in Dare/Avere."
+      : fee ? `Atleti iscritti: ${iscritti}. Tariffa iscrizione € ${skEsc(sel.iscrizione)} a testa, addebitata in Dare/Avere.`
+      : "Questa gara non ha la tariffa iscrizione: inseriscila aprendo la gara nel Calendario.";
+    garaBox = `<div style="margin:10px 16px 0; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px;"><label class="sk-lbl" style="margin-top:0;">Gara del calendario (per l'iscrizione)</label>
+      <select id="gfGara" class="sk-in" ${vistaArchivio() ? "disabled" : ""}><option value="">Nessuna: non addebita l'iscrizione</option>${calendario.map(g=>`<option value="${skEsc(g.id)}" ${g.id===aperta.garaId ? "selected" : ""}>${skEsc(g.d.slice(8,10) + "/" + g.d.slice(5,7) + " · " + g.titolo)}</option>`).join("")}</select>
+      <div class="sub" style="margin-top:6px; line-height:1.45;">${hint}</div></div>`;
+  }
+  box.innerHTML = `<div style="display:flex; align-items:center; gap:8px; margin:14px 16px 0;"><button class="quick-day-btn" data-gfback="1">← Cartelle</button><div class="gr-t" style="flex:1; min-width:0;">📁 ${skEsc(aperta.nome)}</div></div>${garaBox}
     <div style="display:flex; gap:8px; margin:10px 16px 0;"><label class="quick-day-btn" style="flex:1; text-align:center; cursor:pointer;">📄 Carica PDF<input type="file" id="gfFile" accept="application/pdf,.pdf" style="display:none;"></label>
     <button class="quick-day-btn" data-gfdelcart="${aperta.id}">${gfDelCart===aperta.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina cartella"}</button></div>${msg}
     <div style="margin-top:10px;">${(aperta.files||[]).slice().reverse().map(gfFileHtml).join("") || `<div class="empty" style="margin:14px 16px;">Cartella vuota: tocca “📄 Carica PDF”.</div>`}</div>`;
@@ -3622,6 +3634,12 @@ document.getElementById("gareFolders").addEventListener("click", async e=>{
   if(q("[data-gfcancel]")){ gfEdit = null; gfForm = null; renderCartelle(); }
 });
 document.getElementById("gareFolders").addEventListener("change", e=>{
+  if(e.target.id==="gfGara"){
+    if(vistaArchivio()) return;
+    const c = gfCartellaAperta();
+    if(c){ c.garaId = e.target.value; saveData(); renderCartelle(); }
+    return;
+  }
   if(e.target.id==="gfFile" && e.target.files && e.target.files[0]){ const f = e.target.files[0]; e.target.value = ""; gfCarica(f); }
 });
 document.getElementById("gtCal").addEventListener("click", ()=>{ gtModo = "cal"; render(); });
@@ -4018,7 +4036,13 @@ onAuthStateChanged(auth, async u=>{
   });
 });
 </script>
-<script>window.pranziApp = { people: function(){ return people; }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; } };</script>
+<script>window.pranziApp = { people: function(){ return people; }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; },
+  gareDati: function(){
+    var viva = seasons.length > 0 && currentSeasonId === seasons[seasons.length - 1].id;
+    if(viva) return { gare: gareLive(), start: appState.gareStart || [] };
+    var a = (appState.arch || {})[currentSeasonId] || {};
+    return { gare: a.gare || [], start: a.gareStart || [] };
+  } };</script>
 <script type="module" src="registro-modifiche.js"></script>
 <script type="module" src="dare-avere.js"></script>
 </body>

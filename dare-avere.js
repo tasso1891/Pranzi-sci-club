@@ -65,8 +65,23 @@ function csv(lista){
 }
 
 // ----- Atleti: conti per atleta -----
+// iscrizioni: chi compare nell'ordine di partenza di una cartella collegata a una gara è iscritto; la tariffa iscrizione della gara è a suo carico (una sola volta per gara)
+function iscrizioniPerAtleta(gare, start){
+  const per = {}, fatte = {};
+  (start || []).forEach(c => {
+    const g = (gare || []).find(x => x.id === c.garaId); if(!g) return;
+    const e = importo(g.iscrizione); if(!e) return;
+    (c.files || []).forEach(f => (f.atleti || []).forEach(a => {
+      const k = normK(a.n); if(!k) return;
+      const gia = (fatte[g.id] = fatte[g.id] || {});
+      if(gia[k]) return; gia[k] = true;
+      (per[k] = per[k] || []).push({ garaId:g.id, titolo:g.titolo, d:g.d, eur:e });
+    }));
+  });
+  return per;
+}
 // righe automatiche dalla parte pranzi/ski room/acconto gare dell'app (non si modificano qui)
-function righeAuto(p, prezzo){
+function righeAuto(p, prezzo, iscr){
   const r = [];
   const pasti = Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length;
   const pagato = tondo(p.pagato), ski = tondo((p.skiLog || []).reduce((t, x) => t + (Number(x.eur) || 0), 0));
@@ -76,12 +91,13 @@ function righeAuto(p, prezzo){
   (p.accGare || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(v => {
     if(Number(v.eur) > 0) r.push({ desc:"Acconto gare", d:v.d, lato:"avere", eur:tondo(v.eur), tag:"acconto gare" });
   });
+  (iscr || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(x => r.push({ desc:"Iscrizione gara: " + x.titolo, d:x.d, lato:"dare", eur:x.eur, tag:"iscrizione gara" }));
   return r;
 }
 // conto di un atleta: righe automatiche + voci manuali (non cancellate) della stagione
-function conto(p, voci, prezzo, st){
+function conto(p, voci, prezzo, st, iscr){
   const k = chiave(p);
-  const auto = righeAuto(p, prezzo);
+  const auto = righeAuto(p, prezzo, iscr);
   const man = voci.filter(x => x.st === st && x.a === k && !x.del).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   let dare = 0, avere = 0;
   auto.concat(man).forEach(x => { if(x.lato === "dare") dare += Number(x.eur) || 0; else avere += Number(x.eur) || 0; });
@@ -254,7 +270,12 @@ const nomeCompleto = p => cap((p.cognome || "") + " " + (p.nome || "")).trim();
 function esterniLista(){ return esterniComePersone(cEsterni, atleti()); }
 function tuttiConti(){ return atleti().concat(esterniLista()); }
 function atletaDa(k){ return tuttiConti().find(p => chiave(p) === k); }
-function contoDi(p){ const b = ponte(); return conto(p, cVoci, b.prezzo(), b.stagione()); }
+let cIscr = {};
+function aggiornaIscrizioni(){
+  const b = ponte();
+  try{ const g = (b && typeof b.gareDati === "function") ? b.gareDati() : null; cIscr = g ? iscrizioniPerAtleta(g.gare, g.start) : {}; }catch(e){ cIscr = {}; }
+}
+function contoDi(p){ const b = ponte(); return conto(p, cVoci, b.prezzo(), b.stagione(), cIscr[chiave(p)] || []); }
 function badge(tot){
   if(tot > 0) return '<span style="font-weight:800; color:#C0392B;">Da pagare ' + esc(eur(tot)) + '</span>';
   if(tot < 0) return '<span style="font-weight:800; color:#1E8E4E;">Da restituire ' + esc(eur(-tot)) + '</span>';
@@ -265,6 +286,7 @@ function rigaElenco(x){
     + '<div style="font-weight:700; font-size:15px;">' + esc(nomeCompleto(x.p)) + '</div><div style="font-size:13.5px; text-align:right;">' + badge(x.c.tot) + '</div></button>';
 }
 function cDisegnaElenco(){
+  aggiornaIscrizioni();
   if(!ponte()){ $("cvRighe").innerHTML = '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Dati dell\'app non disponibili: ricarica la pagina.</div>'; return; }
   const q = normK(cCerca), atl = atleti().map(p => ({ p, c:contoDi(p) })), est = esterniLista().map(p => ({ p, c:contoDi(p) })), tutti = atl.concat(est);
   const daPagare = tondo(tutti.reduce((t, x) => t + (x.c.tot > 0 ? x.c.tot : 0), 0)), daRest = tondo(tutti.reduce((t, x) => t + (x.c.tot < 0 ? -x.c.tot : 0), 0));
@@ -292,6 +314,7 @@ function cRigaTabella(r, tipo){
     + cella(r.lato === "dare" ? fmt(r.eur) : "") + cella(r.lato === "avere" ? "-" + fmt(r.eur) : "") + '</div>';
 }
 function cDisegnaScheda(){
+  aggiornaIscrizioni();
   const p = atletaDa(cSel);
   $("cvEstDel").style.display = p && p.esterno ? "" : "none";
   if(!p){ $("cvTab").innerHTML = '<div style="padding:14px;">Atleta non trovato in questa stagione.</div>'; $("cvTot").innerHTML = ""; return; }
@@ -385,6 +408,7 @@ async function cRimuoviEsterno(){
   catch(e){ $("cvErr").textContent = "Non rimosso: controlla la connessione."; }
 }
 async function cCopiaSaldi(){
+  aggiornaIscrizioni();
   const righe = tuttiConti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
   const ok = await copiaTesto(csvSaldi(righe));
   $("cvMsg").textContent = ok ? "Saldi copiati: incollali in Excel o in una nota (colonne separate da ;)." : "Copia non riuscita.";
