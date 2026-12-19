@@ -175,7 +175,7 @@ let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone
 // stato Atleti
 let cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
 // pagina
-let aperta = false, sezione = "generale";
+let aperta = false, sezione = "atleti";
 
 async function scrivi(fn){
   await runTransaction(db, async tx => {
@@ -463,25 +463,18 @@ async function cCopiaSaldi(){
 // =============== APERTURA / CHIUSURA ===============
 function puoVedere(){ return nomeAmmesso(nomeOp(), AMMESSI); }
 function codiceOk(){ if(!CODICE) return true; try{ return localStorage.getItem("dare_ok") === CODICE; }catch(e){ return false; } }
-function mostraSezione(s){
-  sezione = s;
-  $("daGenerale").style.display = s === "generale" ? "" : "none";
-  $("daAtleti").style.display = s === "atleti" ? "" : "none";
-  $("daTabG").className = chip(s === "generale"); $("daTabA").className = chip(s === "atleti");
-  if(s === "atleti") cVai(cSel ? "scheda" : "lista");
+function mostraSezione(){
+  sezione = "atleti";
+  $("daAtleti").style.display = "";
+  cVai(cSel ? "scheda" : "lista");
   $("daOverlay").scrollTop = 0;
 }
 function avvia(){
   $("daGate").style.display = "none"; $("daBody").style.display = "";
-  svuotaForm();
-  if(unsub) unsub();
   if(unsubC) unsubC();
-  $("daList").textContent = "Carico…";
-  unsub = onSnapshot(REF, s => { items = s.exists() ? (s.data().items || []) : []; disegnaLista(); },
-    () => { $("daList").textContent = "Non riesco a leggere i dati: controlla la connessione. Se il problema resta, le regole di Firebase potrebbero non permettere questo documento."; });
   unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cRidisegna(); },
     () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
-  mostraSezione(sezione);
+  mostraSezione();
 }
 function apri(){
   if(!puoVedere()) return;
@@ -491,8 +484,8 @@ function apri(){
 }
 function chiudi(){
   aperta = false; $("daOverlay").style.display = "none";
-  if(unsub){ unsub(); unsub = null; } if(unsubC){ unsubC(); unsubC = null; }
-  items = []; cVoci = []; cEsterni = []; cSel = null; sezione = "generale";
+  if(unsubC){ unsubC(); unsubC = null; }
+  items = []; cVoci = []; cEsterni = []; cSel = null; sezione = "atleti";
 }
 
 function creaUI(){
@@ -510,28 +503,9 @@ function creaUI(){
     + '<div id="daGateErr" style="color:#B42318; font-size:13px; min-height:16px; margin-top:6px;"></div>'
     + '<button id="daGateOk" class="bk-btn">Entra</button></div>'
     + '<div id="daBody" style="margin:14px 16px 0;">'
-    + '<div class="sr-chips" style="margin-bottom:14px;"><button id="daTabG" class="sr-chip on">💰 Generale</button><button id="daTabA" class="sr-chip">👥 Atleti</button></div>'
-
-    // ---- sezione Generale ----
-    + '<div id="daGenerale">'
-    + '<div id="daSum"></div>'
-    + '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:12px;">'
-    + '<input id="daChi" list="daChiList" placeholder="Con chi (persona o ditta)" autocomplete="off" style="' + campo + ' margin-bottom:8px;"><datalist id="daChiList"></datalist>'
-    + '<input id="daDesc" placeholder="Descrizione" style="' + campo + ' margin-bottom:8px;">'
-    + '<div style="display:flex; gap:8px; margin-bottom:8px;"><input id="daImp" inputmode="decimal" placeholder="Importo €" style="' + campo + ' flex:1; min-width:0;">'
-    + '<input id="daData" type="date" style="' + campo + ' flex:1; min-width:0;"></div>'
-    + '<div class="sr-chips" style="margin-bottom:8px;"><button id="daTipoDare" class="sr-chip">Dare (dobbiamo dare)</button><button id="daTipoAvere" class="sr-chip">Avere (dobbiamo ricevere)</button></div>'
-    + '<div id="daErr" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-bottom:6px;"></div>'
-    + '<div style="display:flex; gap:8px;"><button id="daSalva" class="bk-btn" style="margin:0; flex:1;">Aggiungi</button><button id="daAnnulla" class="bk-btn sec" style="margin:0; flex:1; display:none;">Annulla</button></div></div>'
-    + '<div class="sr-chips" style="margin-top:14px;"><button id="daVP" class="sr-chip">Per persona</button><button id="daVC" class="sr-chip">Cronologia</button></div>'
-    + '<div class="sr-chips" style="margin-top:8px;"><button id="daFT" class="sr-chip">Tutti</button><button id="daFD" class="sr-chip">Dare</button><button id="daFA" class="sr-chip">Avere</button></div>'
-    + '<input id="daCerca" placeholder="Cerca per nome o descrizione…" style="' + campo + ' border-radius:12px; font-size:14px; margin:10px 0;">'
-    + '<div id="daList"></div>'
-    + '<div style="display:flex; gap:8px; margin-top:14px;"><button id="daCopia" class="bk-btn sec" style="margin:0; flex:1;">📋 Copia elenco</button><button id="daCest" class="bk-btn sec" style="margin:0; flex:1;">🗑 Cancellate</button></div>'
-    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-top:12px;">Questa pagina non è inclusa nelle copie di sicurezza né nella mail della domenica: ogni tanto usa «Copia elenco» e conserva il testo.</div></div>'
 
     // ---- sezione Atleti ----
-    + '<div id="daAtleti" style="display:none;">'
+    + '<div id="daAtleti">'
     + '<div id="cvLista"><div id="cvSum"></div>'
     + '<input id="cvCerca" placeholder="Cerca un atleta…" style="' + campo + ' margin:12px 0;">'
     + '<div id="cvRighe"></div>'
@@ -567,42 +541,18 @@ function creaUI(){
   if(home && !$("homeDareAvere")){
     const b = document.createElement("button");
     b.className = "home-btn"; b.id = "homeDareAvere"; b.style.display = "none";
-    b.innerHTML = '<span class="ico">💰</span><b>Dare/Avere</b><small>conti del club e degli atleti</small>';
+    b.innerHTML = '<span class="ico">💰</span><b>Dare/Avere</b><small>conti degli atleti</small>';
     const nuova = $("homeNuovaStag");
     if(nuova) home.insertBefore(b, nuova); else home.appendChild(b);
     b.addEventListener("click", apri);
     controllaNome();
   }
   $("daBack").addEventListener("click", chiudi);
-  $("daTabG").addEventListener("click", () => mostraSezione("generale"));
-  $("daTabA").addEventListener("click", () => mostraSezione("atleti"));
   $("daGateOk").addEventListener("click", () => {
     if($("daCodice").value.trim() === CODICE){ try{ localStorage.setItem("dare_ok", CODICE); }catch(e){} avvia(); }
     else $("daGateErr").textContent = "Codice sbagliato.";
   });
 
-  // Generale
-  $("daTipoDare").addEventListener("click", () => { tipoForm = "dare"; disegnaControlli(); });
-  $("daTipoAvere").addEventListener("click", () => { tipoForm = "avere"; disegnaControlli(); });
-  $("daSalva").addEventListener("click", salva);
-  $("daAnnulla").addEventListener("click", svuotaForm);
-  $("daVP").addEventListener("click", () => { vista = "persone"; cestino = false; disegnaControlli(); disegnaLista(); });
-  $("daVC").addEventListener("click", () => { vista = "cronologia"; cestino = false; disegnaControlli(); disegnaLista(); });
-  [["daFT", "tutti"], ["daFD", "dare"], ["daFA", "avere"]].forEach(([id, f]) => $(id).addEventListener("click", () => { filtro = f; disegnaControlli(); disegnaLista(); }));
-  $("daCerca").addEventListener("input", e => { cerca = e.target.value; disegnaLista(); });
-  $("daCopia").addEventListener("click", copiaElenco);
-  $("daCest").addEventListener("click", () => { cestino = !cestino; disegnaControlli(); disegnaLista(); });
-  $("daList").addEventListener("click", e => {
-    const g = e.target.closest("[data-da-grp]"), m = e.target.closest("[data-da-mod]"), d = e.target.closest("[data-da-del]"), r = e.target.closest("[data-da-ripr]");
-    if(g){ const k = g.dataset.daGrp; if(aperti.has(k)) aperti.delete(k); else aperti.add(k); disegnaLista(); return; }
-    if(m){ modifica(m.dataset.daMod); return; }
-    if(r){ ripristina(r.dataset.daRipr); return; }
-    if(d){
-      const id = d.dataset.daDel;
-      if(delPending === id){ clearTimeout(delTimer); delPending = null; elimina(id); }
-      else { delPending = id; disegnaLista(); clearTimeout(delTimer); delTimer = setTimeout(() => { delPending = null; disegnaLista(); }, 3500); }
-    }
-  });
 
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
