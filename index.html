@@ -3419,6 +3419,30 @@ async function pubblicaPdfGenitori(forza){
     }catch(e){ console.error(e); }
   }
 }
+// prova ad abbinare una cartella (es. "Prato Nevoso 6 gen") a una gara del calendario, per parole del nome e per data; se non è chiaro non sceglie
+function gfTrovaGara(nome){
+  const MESI = { GEN:0, GENNAIO:0, FEB:1, FEBBRAIO:1, MAR:2, MARZO:2, APR:3, APRILE:3, MAG:4, MAGGIO:4, GIU:5, GIUGNO:5, LUG:6, LUGLIO:6, AGO:7, AGOSTO:7, SET:8, SETT:8, SETTEMBRE:8, OTT:9, OTTOBRE:9, NOV:10, NOVEMBRE:10, DIC:11, DICEMBRE:11 };
+  const STOP = new Set(["GARA","GARE","PARTENZA","PARTENZE","ORDINE","LISTA","START","PDF","DEL","DELLA","DELLE","SUL","TROFEO"]);
+  const parole = t => normNome(t).split(/[^A-Z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w) && !STOP.has(w) && !(w in MESI));
+  const pn = new Set(parole(nome));
+  let g = 0, m = -1;
+  const a = /(\d{1,2})\s*(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)/i.exec(nome);
+  if(a){ g = Number(a[1]); m = MESI[a[2].toUpperCase()]; }
+  else { const b = /(\d{1,2})[\/.-](\d{1,2})(?!\d)/.exec(nome); if(b){ g = Number(b[1]); m = Number(b[2]) - 1; } }
+  const cand = gare().filter(x => x.tipo === "gara").map(x => {
+    let data = false;
+    if(m >= 0){ for(let d = new Date(x.d + "T00:00:00"), fine = new Date((x.a || x.d) + "T00:00:00"); d <= fine; d.setDate(d.getDate() + 1)){ if(d.getDate() === g && d.getMonth() === m){ data = true; break; } } }
+    return { x, data, punti: parole(x.titolo).filter(w => pn.has(w)).length };
+  });
+  const unico = L => L.length === 1 ? L[0].x : null;
+  if(m >= 0){
+    const perData = cand.filter(c => c.data);
+    if(perData.length === 1) return perData[0].x;
+    if(perData.length > 1){ const top = Math.max(...perData.map(c => c.punti)); return top >= 1 ? unico(perData.filter(c => c.punti === top)) : null; }
+  }
+  const top = Math.max(0, ...cand.map(c => c.punti));
+  return top >= 1 ? unico(cand.filter(c => c.punti === top)) : null;
+}
 function gfNuovoId(){ return "f" + Date.now().toString(36) + Math.random().toString(36).slice(2,5); }
 function gfCartellaAperta(){ return gfCartelle(gtModo).find(c=>c.id===gfAperta[gtModo]); }
 function gfRigaHtml(f, e, i){
@@ -3470,7 +3494,7 @@ function renderCartelle(){
   if(!aperta){
     const lista = gfCartelle(t).slice().sort((a,b)=> a.creata < b.creata ? 1 : -1);
     box.innerHTML = `<div style="display:flex; gap:8px; margin:14px 16px 0;"><input id="gfNome" placeholder="Nome della cartella (es. Prato Nevoso 6 gen)" style="flex:1; min-width:0; padding:11px 12px; border-radius:12px; border:1px solid var(--border); font-size:14px; background:#fff;"><button class="quick-day-btn" data-gfcrea="1">+ Crea</button></div>${msg}`
-      + (lista.length ? lista.map(c=>`<div class="gr-card" style="margin-top:10px; border-left-color:var(--blue);"><button class="gr-head" data-gfopen="${c.id}"><div class="gr-t">📁 ${skEsc(c.nome)}</div><div class="gr-d">${(c.files||[]).length} ${(c.files||[]).length===1 ? "PDF" : "PDF"} · creata il ${fmtFull(c.creata)}</div></button></div>`).join("") : `<div class="empty" style="margin:14px 16px;">Nessuna cartella: scrivi un nome e tocca “+ Crea”.</div>`);
+      + (lista.length ? lista.map(c=>`<div class="gr-card" style="margin-top:10px; border-left-color:var(--blue);"><button class="gr-head" data-gfopen="${c.id}"><div class="gr-t">📁 ${skEsc(c.nome)}</div><div class="gr-d">${(c.files||[]).length} ${(c.files||[]).length===1 ? "PDF" : "PDF"} · creata il ${fmtFull(c.creata)}${t==="partenza" ? (() => { const g = gare().find(x=>x.id===c.garaId); return g ? " · 🏁 " + skEsc(g.titolo) : " · ⚠️ nessuna gara collegata: l'iscrizione non viene addebitata"; })() : ""}</div></button></div>`).join("") : `<div class="empty" style="margin:14px 16px;">Nessuna cartella: scrivi un nome e tocca “+ Crea”.</div>`);
     return;
   }
   let garaBox = "";
@@ -3481,9 +3505,24 @@ function renderCartelle(){
     const hint = !sel ? "Scegli la gara: gli atleti trovati nei PDF di questa cartella risultano iscritti e la tariffa iscrizione viene addebitata in Dare/Avere."
       : fee ? `Atleti iscritti: ${iscritti}. Tariffa iscrizione € ${skEsc(sel.iscrizione)} a testa, addebitata in Dare/Avere.`
       : "Questa gara non ha la tariffa iscrizione: inseriscila aprendo la gara nel Calendario.";
+    const skiFee = sel && Number(String(sel.skipass||"").replace(",", ".")) > 0;
+    let skiBox = "";
+    if(skiFee){
+      const mappa = new Map(); (aperta.files||[]).forEach(f=>(f.atleti||[]).forEach(a=>{ if(a.n) mappa.set(normNome(a.n), a.n); }));
+      const nomi = [...mappa.entries()].sort((x,y)=> x[1].localeCompare(y[1]));
+      const esclusi = new Set((aperta.noSkipass||[]).map(normNome)), dis = vistaArchivio() ? "disabled" : "";
+      const conSki = nomi.filter(([k])=>!esclusi.has(k)).length;
+      const bella = n => String(n).toLowerCase().replace(/(^|\s)\S/g, x=>x.toUpperCase());
+      skiBox = `<div style="margin:10px 16px 0; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px;"><div style="font-weight:800;">🎿 Skipass € ${skEsc(sel.skipass)}</div>
+        <div class="sub" style="margin:4px 0 8px; line-height:1.45;">${nomi.length ? `Addebitato a ${conSki} su ${nomi.length} atleti in Dare/Avere. Togli la spunta a chi è iscritto ma non è venuto alla gara.` : "Carica il PDF: gli atleti trovati compariranno qui."}</div>
+        ${nomi.length ? `<div style="display:flex; gap:8px; margin-bottom:6px;"><button class="quick-day-btn" data-gfskiall="1" ${dis}>Tutti</button><button class="quick-day-btn" data-gfskiall="0" ${dis}>Nessuno</button></div>` : ""}
+        ${nomi.map(([k,n])=>`<label style="display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--border); font-size:15px;"><input type="checkbox" data-gfski="${skEsc(k)}" ${esclusi.has(k) ? "" : "checked"} ${dis} style="width:22px; height:22px; flex:none;"><span>${skEsc(bella(n))}</span></label>`).join("")}</div>`;
+    } else if(sel){
+      skiBox = `<div class="sub" style="margin:8px 16px 0; line-height:1.45;">Per addebitare lo skipass, scrivi l'importo nella gara in Calendario (campo «Skipass»).</div>`;
+    }
     garaBox = `<div style="margin:10px 16px 0; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px;"><label class="sk-lbl" style="margin-top:0;">Gara del calendario (per l'iscrizione)</label>
       <select id="gfGara" class="sk-in" ${vistaArchivio() ? "disabled" : ""}><option value="">Nessuna: non addebita l'iscrizione</option>${calendario.map(g=>`<option value="${skEsc(g.id)}" ${g.id===aperta.garaId ? "selected" : ""}>${skEsc(g.d.slice(8,10) + "/" + g.d.slice(5,7) + " · " + g.titolo)}</option>`).join("")}</select>
-      <div class="sub" style="margin-top:6px; line-height:1.45;">${hint}</div></div>`;
+      <div class="sub" style="margin-top:6px; line-height:1.45;">${hint}</div></div>${skiBox}`;
   }
   box.innerHTML = `<div style="display:flex; align-items:center; gap:8px; margin:14px 16px 0;"><button class="quick-day-btn" data-gfback="1">← Cartelle</button><div class="gr-t" style="flex:1; min-width:0;">📁 ${skEsc(aperta.nome)}</div></div>${garaBox}
     <div style="display:flex; gap:8px; margin:10px 16px 0;"><label class="quick-day-btn" style="flex:1; text-align:center; cursor:pointer;">📄 Carica PDF<input type="file" id="gfFile" accept="application/pdf,.pdf" style="display:none;"></label>
@@ -3520,6 +3559,10 @@ async function gfCarica(file){
   if(righe.length < 3){ gfMsg = "Questo PDF non contiene testo leggibile (forse è una scansione o una foto)."; renderCartelle(); return; }
   const f = gfElabora(righe, file.name, gtModo, lett.pos || null, lett.bytes || null);
   gfMsg = f ? (f.atleti.length ? "Fatto: trovati " + f.atleti.length + " dei nostri atleti. Controlla i dati: si salva da solo." + (f.pdfGrande ? " Il PDF è troppo grande (oltre 1,5 MB) per essere conservato nell'app: gli atleti sono letti, ma il PDF non si può riaprire." : "") : "Il PDF è stato letto ma non ho trovato i nostri atleti. Se i nomi ci sono, mandami il PDF e sistemo.") : "";
+  if(f && gtModo==="partenza" && !vistaArchivio()){
+    const c = gfCartellaAperta();
+    if(c && !c.garaId){ const g = gfTrovaGara(c.nome); if(g){ c.garaId = g.id; saveData(); gfMsg += " Cartella collegata alla gara «" + g.titolo + "»: controlla nel riquadro qui sopra."; } }
+  }
   render();
 }
 async function gfRianalizza(id){
@@ -3577,11 +3620,19 @@ document.getElementById("pdfPiu").addEventListener("click", ()=>{ pdfZoom = Math
 document.getElementById("pdfMeno").addEventListener("click", ()=>{ pdfZoom = Math.max(1, pdfZoom - 0.5); pdfApplicaZoom(); });
 document.getElementById("gareFolders").addEventListener("click", async e=>{
   const t = gtModo, q = sel => e.target.closest(sel);
+  if(q("[data-gfskiall]")){
+    const c = gfCartellaAperta(); if(!c || vistaArchivio()) return;
+    if(q("[data-gfskiall]").dataset.gfskiall === "1") c.noSkipass = [];
+    else { const k = new Set(); (c.files||[]).forEach(f=>(f.atleti||[]).forEach(a=>{ if(a.n) k.add(normNome(a.n)); })); c.noSkipass = [...k]; }
+    saveData(); renderCartelle(); return;
+  }
   if(q("[data-gfcrea]")){
     const nome = document.getElementById("gfNome").value.trim();
     if(!nome){ gfMsg = "Scrivi il nome della cartella."; renderCartelle(); return; }
     const c = { id: gfNuovoId(), nome, creata: todayISO(0), files: [] };
-    gfCartelle(t).push(c); gfAperta[t] = c.id; gfMsg = ""; saveData(); renderCartelle(); return;
+    gfCartelle(t).push(c); gfAperta[t] = c.id; gfMsg = "";
+    if(t==="partenza" && !vistaArchivio()){ const g = gfTrovaGara(nome); if(g){ c.garaId = g.id; gfMsg = "Cartella collegata alla gara «" + g.titolo + "»: controlla nel riquadro qui sotto."; } }
+    saveData(); renderCartelle(); return;
   }
   if(q("[data-gfopen]")){ gfAperta[t] = q("[data-gfopen]").dataset.gfopen; gfMsg = ""; gfEdit = null; gfTestoVisto = null; renderCartelle(); return; }
   if(q("[data-gfback]")){ gfAperta[t] = null; gfMsg = ""; gfEdit = null; gfTestoVisto = null; renderCartelle(); return; }
@@ -3634,6 +3685,12 @@ document.getElementById("gareFolders").addEventListener("click", async e=>{
   if(q("[data-gfcancel]")){ gfEdit = null; gfForm = null; renderCartelle(); }
 });
 document.getElementById("gareFolders").addEventListener("change", e=>{
+  if(e.target.matches && e.target.matches("input[data-gfski]")){
+    if(vistaArchivio()) return;
+    const c = gfCartellaAperta(), k = e.target.dataset.gfski;
+    if(c){ const ex = new Set((c.noSkipass||[]).map(normNome)); if(e.target.checked) ex.delete(k); else ex.add(k); c.noSkipass = [...ex]; saveData(); renderCartelle(); }
+    return;
+  }
   if(e.target.id==="gfGara"){
     if(vistaArchivio()) return;
     const c = gfCartellaAperta();

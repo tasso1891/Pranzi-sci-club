@@ -66,16 +66,18 @@ function csv(lista){
 
 // ----- Atleti: conti per atleta -----
 // iscrizioni: chi compare nell'ordine di partenza di una cartella collegata a una gara è iscritto; la tariffa iscrizione della gara è a suo carico (una sola volta per gara)
+// l'iscrizione vale per tutti quelli nell'ordine di partenza; lo skipass per gli stessi tranne chi è stato deselezionato nella cartella (noSkipass)
 function iscrizioniPerAtleta(gare, start){
-  const per = {}, fatte = {};
+  const per = {}, fatteI = {}, fatteS = {};
   (start || []).forEach(c => {
     const g = (gare || []).find(x => x.id === c.garaId); if(!g) return;
-    const e = importo(g.iscrizione); if(!e) return;
+    const isc = importo(g.iscrizione), ski = importo(g.skipass); if(!isc && !ski) return;
+    const esclusi = new Set((c.noSkipass || []).map(normK));
     (c.files || []).forEach(f => (f.atleti || []).forEach(a => {
       const k = normK(a.n); if(!k) return;
-      const gia = (fatte[g.id] = fatte[g.id] || {});
-      if(gia[k]) return; gia[k] = true;
-      (per[k] = per[k] || []).push({ garaId:g.id, titolo:g.titolo, d:g.d, eur:e });
+      const gi = (fatteI[g.id] = fatteI[g.id] || {}), gs = (fatteS[g.id] = fatteS[g.id] || {});
+      if(isc && !gi[k]){ gi[k] = true; (per[k] = per[k] || []).push({ tipo:"iscrizione", garaId:g.id, titolo:g.titolo, d:g.d, eur:isc }); }
+      if(ski && !gs[k] && !esclusi.has(k)){ gs[k] = true; (per[k] = per[k] || []).push({ tipo:"skipass", garaId:g.id, titolo:g.titolo, d:g.d, eur:ski }); }
     }));
   });
   return per;
@@ -91,7 +93,9 @@ function righeAuto(p, prezzo, iscr){
   (p.accGare || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(v => {
     if(Number(v.eur) > 0) r.push({ desc:"Acconto gare", d:v.d, lato:"avere", eur:tondo(v.eur), tag:"acconto gare" });
   });
-  (iscr || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(x => r.push({ desc:"Iscrizione gara: " + x.titolo, d:x.d, lato:"dare", eur:x.eur, tag:"iscrizione gara" }));
+  (iscr || []).slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).forEach(x => r.push(x.tipo === "skipass"
+    ? { desc:"Skipass gara: " + x.titolo, d:x.d, lato:"dare", eur:x.eur, tag:"skipass gara" }
+    : { desc:"Iscrizione gara: " + x.titolo, d:x.d, lato:"dare", eur:x.eur, tag:"iscrizione gara" }));
   return r;
 }
 // conto di un atleta: righe automatiche + voci manuali (non cancellate) della stagione
@@ -138,9 +142,15 @@ function diagnosiIscrizioni(gare, start, chiaviAtleti){
     const r = { cartella:c.nome || "(senza nome)", gara:g ? g.titolo : "", atleti:nomi.length, fuori:fuori.length, ok:false, msg:"" };
     if(!c.garaId) r.msg = "nessuna gara collegata: scegli la gara nella cartella";
     else if(!g) r.msg = "la gara collegata non è nel calendario di questa stagione";
-    else if(!importo(g.iscrizione)) r.msg = "la gara «" + g.titolo + "» non ha la tariffa iscrizione (scrivila nel Calendario)";
+    else if(!importo(g.iscrizione) && !importo(g.skipass)) r.msg = "la gara «" + g.titolo + "» non ha né tariffa iscrizione né skipass (scrivili nel Calendario)";
     else if(!nomi.length) r.msg = "nei PDF di questa cartella non risulta nessun atleta";
-    else { r.ok = true; r.msg = nomi.length + (nomi.length === 1 ? " atleta" : " atleti") + " × " + eur(importo(g.iscrizione)) + " · gara «" + g.titolo + "»"; }
+    else {
+      r.ok = true;
+      const esclusi = new Set((c.noSkipass || []).map(normK)), conSki = nomi.filter(n => !esclusi.has(n)).length, parti = [];
+      if(importo(g.iscrizione)) parti.push("iscrizione " + eur(importo(g.iscrizione)) + " × " + nomi.length);
+      if(importo(g.skipass)) parti.push("skipass " + eur(importo(g.skipass)) + " × " + conSki + (conSki < nomi.length ? " (" + (nomi.length - conSki) + " deselezionati)" : ""));
+      r.msg = nomi.length + (nomi.length === 1 ? " atleta" : " atleti") + " · " + parti.join(" · ") + " · gara «" + g.titolo + "»";
+    }
     if(r.ok && fuori.length) r.msg += " · ⚠️ " + fuori.length + (fuori.length === 1 ? " nome non corrisponde" : " nomi non corrispondono") + " a un atleta dell'elenco";
     return r;
   });
