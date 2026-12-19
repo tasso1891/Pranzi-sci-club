@@ -510,6 +510,8 @@
       <select id="gaAddTipo" style="width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-top:8px;">
         <option value="gara">Gara</option><option value="festa">Festività / altro</option>
       </select>
+      <label class="sk-lbl">Tariffa iscrizione (€, facoltativa)</label><input id="gaAddIscr" class="sk-in" inputmode="decimal">
+      <label class="sk-lbl">Skipass (€, facoltativo)</label><input id="gaAddSki" class="sk-in" inputmode="decimal">
       <div class="form-error" id="gaAddError">Inserisci il nome e la data.</div>
       <button class="save" id="gaAddSave">Salva</button>
     </div>
@@ -3122,10 +3124,13 @@ function renderGare(){
         + `<label class="sk-lbl">Data</label><input type="date" class="sk-in" data-ga="${g.id}" data-f="d" value="${g.d}">`
         + `<label class="sk-lbl">Fine (se dura più giorni)</label><input type="date" class="sk-in" data-ga="${g.id}" data-f="a" value="${g.a||""}">`
         + `<label class="sk-lbl">Tipo</label><select class="sk-in" data-ga="${g.id}" data-f="tipo"><option value="gara" ${g.tipo==="gara"?"selected":""}>Gara</option><option value="festa" ${g.tipo==="festa"?"selected":""}>Festività / altro</option></select>`
+        + `<label class="sk-lbl">Tariffa iscrizione (€)</label><input class="sk-in" inputmode="decimal" data-ga="${g.id}" data-f="iscrizione" value="${skEsc(g.iscrizione)}">`
+        + `<label class="sk-lbl">Skipass (€)</label><input class="sk-in" inputmode="decimal" data-ga="${g.id}" data-f="skipass" value="${skEsc(g.skipass)}">`
         + `<label class="sk-lbl">Note</label><input class="sk-in" data-ga="${g.id}" data-f="note" value="${skEsc(g.note)}">`
         + `<button class="reset-btn sk-del" data-gadel="${g.id}">${gaDelPending===g.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina"}</button></div>`;
     }
-    const sub = gaQuando(g) + (g.tipo==="festa" ? " · festività" : "") + (g.note ? " · " + g.note : "");
+    const costi = [g.iscrizione ? "iscrizione € " + g.iscrizione : "", g.skipass ? "skipass € " + g.skipass : ""].filter(Boolean).join(" · ");
+    const sub = gaQuando(g) + (g.tipo==="festa" ? " · festività" : "") + (costi ? " · " + costi : "") + (g.note ? " · " + g.note : "");
     return intest + `<div class="sk-card ${gaFine(g) < oggi ? "ga-pass" : ""}"><button class="sk-head" data-gaopen="${g.id}"><div><div class="sk-name">${skEsc(g.titolo)}</div><div class="sk-sub">${skEsc(sub)}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
   }).join("");
 }
@@ -3172,8 +3177,8 @@ document.getElementById("gaAddSave").addEventListener("click", ()=>{
   if(!titolo || !d){ err.classList.add("show"); return; }
   err.classList.remove("show");
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-  gare().push({ id, d, a: a && a>d ? a : "", titolo, tipo: document.getElementById("gaAddTipo").value, note:"" });
-  ["gaAddTitolo","gaAddData","gaAddFine"].forEach(i=>{ document.getElementById(i).value = ""; });
+  gare().push({ id, d, a: a && a>d ? a : "", titolo, tipo: document.getElementById("gaAddTipo").value, note:"", iscrizione: document.getElementById("gaAddIscr").value.trim(), skipass: document.getElementById("gaAddSki").value.trim() });
+  ["gaAddTitolo","gaAddData","gaAddFine","gaAddIscr","gaAddSki"].forEach(i=>{ document.getElementById(i).value = ""; });
   document.getElementById("gaAddForm").classList.remove("open");
   saveData(); renderGare();
 });

@@ -112,6 +112,12 @@ function segnaCancellata(items, id, flag, by, t){
 function csvSaldi(righe){
   return ["Atleta;Dare;Avere;Totale"].concat(righe.map(r => [r.nome, String(r.dare).replace(".", ","), String(r.avere).replace(".", ","), String(r.tot).replace(".", ",")].join(";"))).join("\n");
 }
+// esterni (es. "Mercatino esterni"): contropartite che non sono atleti, esistono solo qui; se un atleta ha lo stesso nome vale l'atleta
+function esterniComePersone(esterni, atl){
+  const chiavi = new Set((atl || []).map(chiave));
+  return (esterni || []).filter(e => e && e.nome && !chiavi.has(normK(e.nome)))
+    .map(e => ({ cognome:e.nome, nome:"", esterno:true, attendance:{}, pagato:0, accGare:[], skiLog:[] }));
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -124,7 +130,7 @@ const ponte = () => window.pranziApp || null;
 // stato Generale
 let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone", filtro = "tutti", cerca = "", cestino = false, aperti = new Set(), delPending = null, delTimer = null;
 // stato Atleti
-let cVoci = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
+let cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
 // pagina
 let aperta = false, sezione = "generale";
 
@@ -136,8 +142,14 @@ async function scrivi(fn){
 }
 async function cScrivi(fn){
   await runTransaction(db, async tx => {
-    const s = await tx.get(REF_C), cur = s.exists() ? (s.data().items || []) : [];
-    tx.set(REF_C, { items: fn(cur) });
+    const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
+    tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []) }));
+  });
+}
+async function cScriviEsterni(fn){
+  await runTransaction(db, async tx => {
+    const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
+    tx.set(REF_C, Object.assign({}, dati, { items: dati.items || [], esterni: fn(dati.esterni || []) }));
   });
 }
 
@@ -238,24 +250,30 @@ function atleti(){
   const b = ponte(); if(!b) return [];
   return b.people().slice().sort((a, c) => (a.cognome || "").localeCompare(c.cognome || "", "it", { sensitivity:"base" }) || (a.nome || "").localeCompare(c.nome || "", "it", { sensitivity:"base" }));
 }
-const nomeCompleto = p => cap((p.cognome || "") + " " + (p.nome || ""));
-function atletaDa(k){ return atleti().find(p => chiave(p) === k); }
+const nomeCompleto = p => cap((p.cognome || "") + " " + (p.nome || "")).trim();
+function esterniLista(){ return esterniComePersone(cEsterni, atleti()); }
+function tuttiConti(){ return atleti().concat(esterniLista()); }
+function atletaDa(k){ return tuttiConti().find(p => chiave(p) === k); }
 function contoDi(p){ const b = ponte(); return conto(p, cVoci, b.prezzo(), b.stagione()); }
 function badge(tot){
   if(tot > 0) return '<span style="font-weight:800; color:#C0392B;">Da pagare ' + esc(eur(tot)) + '</span>';
   if(tot < 0) return '<span style="font-weight:800; color:#1E8E4E;">Da restituire ' + esc(eur(-tot)) + '</span>';
   return '<span style="font-weight:700; color:var(--ink-soft);">In pari</span>';
 }
+function rigaElenco(x){
+  return '<button data-cv-apri="' + esc(chiave(x.p)) + '" style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:8px; text-align:left; font:inherit; color:inherit; cursor:pointer;">'
+    + '<div style="font-weight:700; font-size:15px;">' + esc(nomeCompleto(x.p)) + '</div><div style="font-size:13.5px; text-align:right;">' + badge(x.c.tot) + '</div></button>';
+}
 function cDisegnaElenco(){
   if(!ponte()){ $("cvRighe").innerHTML = '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Dati dell\'app non disponibili: ricarica la pagina.</div>'; return; }
-  const q = normK(cCerca), tutti = atleti().map(p => ({ p, c:contoDi(p) }));
+  const q = normK(cCerca), atl = atleti().map(p => ({ p, c:contoDi(p) })), est = esterniLista().map(p => ({ p, c:contoDi(p) })), tutti = atl.concat(est);
   const daPagare = tondo(tutti.reduce((t, x) => t + (x.c.tot > 0 ? x.c.tot : 0), 0)), daRest = tondo(tutti.reduce((t, x) => t + (x.c.tot < 0 ? -x.c.tot : 0), 0));
   const box = (tit, val, col) => '<div style="flex:1; background:#fff; border:1px solid var(--border); border-radius:14px; padding:10px 8px; text-align:center;"><div style="font-size:11px; font-weight:800; color:var(--ink-soft); text-transform:uppercase;">' + tit + '</div><div style="font-size:18px; font-weight:800; margin-top:3px; color:' + col + ';">' + esc(val) + '</div></div>';
   $("cvSum").innerHTML = '<div style="display:flex; gap:8px;">' + box("Da incassare", eur(daPagare), "#C0392B") + box("Da restituire", eur(daRest), "#1E8E4E") + '</div>';
-  const l = tutti.filter(x => !q || normK(nomeCompleto(x.p)).includes(q));
-  $("cvRighe").innerHTML = l.length ? l.map(x => '<button data-cv-apri="' + esc(chiave(x.p)) + '" style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:8px; text-align:left; font:inherit; color:inherit; cursor:pointer;">'
-    + '<div style="font-weight:700; font-size:15px;">' + esc(nomeCompleto(x.p)) + '</div><div style="font-size:13.5px; text-align:right;">' + badge(x.c.tot) + '</div></button>').join("")
-    : '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Nessun atleta trovato.</div>';
+  const filtra = L => L.filter(x => !q || normK(nomeCompleto(x.p)).includes(q));
+  const la = filtra(atl), le = filtra(est);
+  $("cvRighe").innerHTML = la.length ? la.map(rigaElenco).join("") : '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Nessun atleta trovato.</div>';
+  $("cvEstRighe").innerHTML = le.length ? le.map(rigaElenco).join("") : '<div style="font-size:13px; color:var(--ink-soft); padding:4px 0 8px;">' + (est.length ? "Nessun risultato." : "Nessun esterno: aggiungine uno qui sotto (es. Mercatino esterni).") + '</div>';
 }
 function cella(v){ return '<div style="text-align:right; font-variant-numeric:tabular-nums;">' + (v === "" ? "" : esc(v)) + '</div>'; }
 function cRigaTabella(r, tipo){
@@ -274,7 +292,9 @@ function cRigaTabella(r, tipo){
     + cella(r.lato === "dare" ? fmt(r.eur) : "") + cella(r.lato === "avere" ? "-" + fmt(r.eur) : "") + '</div>';
 }
 function cDisegnaScheda(){
-  const p = atletaDa(cSel); if(!p){ $("cvTab").innerHTML = '<div style="padding:14px;">Atleta non trovato in questa stagione.</div>'; $("cvTot").innerHTML = ""; return; }
+  const p = atletaDa(cSel);
+  $("cvEstDel").style.display = p && p.esterno ? "" : "none";
+  if(!p){ $("cvTab").innerHTML = '<div style="padding:14px;">Atleta non trovato in questa stagione.</div>'; $("cvTot").innerHTML = ""; return; }
   const c = contoDi(p);
   $("cvNome").textContent = (p.cognome || "") + " " + (p.nome || "");
   const intest = '<div style="display:grid; grid-template-columns:1fr 70px 70px; gap:6px; padding:8px 10px; background:var(--blue-dark); color:#fff; font-size:12px; font-weight:800; border-radius:12px 12px 0 0;"><div>Voce</div><div style="text-align:right;">Dare</div><div style="text-align:right;">Avere</div></div>';
@@ -298,7 +318,7 @@ function cDisegnaScheda(){
 }
 function cRiempiCollega(){
   const s = $("cvLink"), cur = s.value;
-  s.innerHTML = '<option value="">Nessun collegamento</option>' + atleti().filter(p => chiave(p) !== cSel).map(p => '<option value="' + esc(chiave(p)) + '">' + esc(nomeCompleto(p)) + '</option>').join("");
+  s.innerHTML = '<option value="">Nessun collegamento</option>' + tuttiConti().filter(p => chiave(p) !== cSel).map(p => '<option value="' + esc(chiave(p)) + '">' + esc(nomeCompleto(p)) + '</option>').join("");
   s.value = cur;
 }
 function cDisegnaControlli(){
@@ -344,8 +364,28 @@ async function cCancella(id, flag){
   const by = nomeOp() || "?", t = new Date().toISOString();
   try{ await cScrivi(c => segnaCancellata(c, id, flag, by, t)); }catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
 }
+async function cAggiungiEsterno(){
+  const nome = $("cvEstNome").value.trim().replace(/\s+/g, " "), err = $("cvEstErr");
+  if(!nome){ err.textContent = "Scrivi il nome."; return; }
+  const k = normK(nome);
+  if(cEsterni.some(e => normK(e.nome) === k)){ err.textContent = "C'è già un esterno con questo nome."; return; }
+  err.textContent = "";
+  try{
+    await cScriviEsterni(c => c.concat([{ nome:cap(nome) }]));
+    $("cvEstNome").value = "";
+    if(atleti().some(p => chiave(p) === k)) err.textContent = "Salvato. Esiste anche un atleta con questo nome: qui comparirà solo dopo averlo cancellato dalla pagina Atleti dell'app.";
+  }catch(e){ err.textContent = "Non salvato: controlla la connessione."; }
+}
+async function cRimuoviEsterno(){
+  const p = atletaDa(cSel); if(!p || !p.esterno) return;
+  const k = cSel;
+  if(cVoci.some(x => !x.del && (x.a === k || x.altro === k))){ $("cvErr").textContent = "Ha ancora delle voci: cancellale prima, poi potrai rimuoverlo."; return; }
+  if(!confirm("Rimuovere «" + nomeCompleto(p) + "» dall'elenco degli esterni?")) return;
+  try{ await cScriviEsterni(c => c.filter(e => normK(e.nome) !== k)); cVai("lista"); }
+  catch(e){ $("cvErr").textContent = "Non rimosso: controlla la connessione."; }
+}
 async function cCopiaSaldi(){
-  const righe = atleti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
+  const righe = tuttiConti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
   const ok = await copiaTesto(csvSaldi(righe));
   $("cvMsg").textContent = ok ? "Saldi copiati: incollali in Excel o in una nota (colonne separate da ;)." : "Copia non riuscita.";
 }
@@ -369,7 +409,7 @@ function avvia(){
   $("daList").textContent = "Carico…";
   unsub = onSnapshot(REF, s => { items = s.exists() ? (s.data().items || []) : []; disegnaLista(); },
     () => { $("daList").textContent = "Non riesco a leggere i dati: controlla la connessione. Se il problema resta, le regole di Firebase potrebbero non permettere questo documento."; });
-  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cRidisegna(); },
+  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cRidisegna(); },
     () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
   mostraSezione(sezione);
 }
@@ -382,7 +422,7 @@ function apri(){
 function chiudi(){
   aperta = false; $("daOverlay").style.display = "none";
   if(unsub){ unsub(); unsub = null; } if(unsubC){ unsubC(); unsubC = null; }
-  items = []; cVoci = []; cSel = null; sezione = "generale";
+  items = []; cVoci = []; cEsterni = []; cSel = null; sezione = "generale";
 }
 
 function creaUI(){
@@ -425,6 +465,12 @@ function creaUI(){
     + '<div id="cvLista"><div id="cvSum"></div>'
     + '<input id="cvCerca" placeholder="Cerca un atleta…" style="' + campo + ' margin:12px 0;">'
     + '<div id="cvRighe"></div>'
+    + '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:6px 0 12px;">'
+    + '<div style="font-weight:800;">Esterni (non atleti)</div>'
+    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.45; margin:2px 0 8px;">Per chi non è un atleta, come il mercatino: compaiono solo qui e nei collegamenti dei conti, non nelle altre pagine dell\'app.</div>'
+    + '<div id="cvEstRighe"></div>'
+    + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
+    + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<button id="cvCopia" class="bk-btn sec">📋 Copia i saldi di tutti</button>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvScheda" style="display:none;">'
@@ -441,7 +487,8 @@ function creaUI(){
     + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Esempio: Iezzi vende gli sci a Franzosi. Su Iezzi scrivi «Vendita Nordica 157», 200 €, <b>Avere</b>, collega Franzosi: su Franzosi compare da solo la stessa voce a <b>Dare</b>. Modificarla o cancellarla cambia anche l\'altra.</div>'
     + '<div id="cvErr" style="font-size:13px; font-weight:700; color:#B42318; min-height:16px; margin-bottom:6px;"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvSalva" class="bk-btn" style="margin:0; flex:1;">Aggiungi</button><button id="cvAnnulla" class="bk-btn sec" style="margin:0; flex:1; display:none;">Annulla</button></div></div>'
-    + '<button id="cvCest" class="bk-btn sec" style="margin-top:14px;">🗑 Voci cancellate</button></div></div>'
+    + '<button id="cvCest" class="bk-btn sec" style="margin-top:14px;">🗑 Voci cancellate</button>'
+    + '<button id="cvEstDel" class="bk-btn sec" style="margin-top:8px; display:none;">Rimuovi questo esterno</button></div></div>'
     + '</div>';
   document.body.appendChild(ov);
 
@@ -489,7 +536,11 @@ function creaUI(){
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
-  $("cvRighe").addEventListener("click", e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } });
+  const apriDaElenco = e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } };
+  $("cvRighe").addEventListener("click", apriDaElenco);
+  $("cvEstRighe").addEventListener("click", apriDaElenco);
+  $("cvEstAdd").addEventListener("click", cAggiungiEsterno);
+  $("cvEstDel").addEventListener("click", cRimuoviEsterno);
   $("cvIndietro").addEventListener("click", () => cVai("lista"));
   $("cvLatoD").addEventListener("click", () => { cLato = "dare"; cDisegnaControlli(); });
   $("cvLatoA").addEventListener("click", () => { cLato = "avere"; cDisegnaControlli(); });
