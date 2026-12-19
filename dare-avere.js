@@ -161,6 +161,25 @@ function esterniComePersone(esterni, atl){
   return (esterni || []).filter(e => e && e.nome && !chiavi.has(normK(e.nome)))
     .map(e => ({ cognome:e.nome, nome:"", esterno:true, attendance:{}, pagato:0, accGare:[], skiLog:[] }));
 }
+// ----- registro delle modifiche (conti atleti) -----
+const MAX_LOG = 500;
+const testoVoce = x => (x.lato === "dare" ? "Dare " : "Avere ") + fmt(x.eur) + " € · " + (x.desc || "");
+function aggiungiLog(log, nuovi){ return (log || []).concat(nuovi || []).slice(-MAX_LOG); }
+// le voci create prima che esistesse il registro: ricava chi/quando da quello che hanno già salvato
+function eventiStorici(voci, primoT){
+  const r = [], lim = primoT || "9999";
+  (voci || []).forEach(x => {
+    if(x.lid && x.lid !== x.id) return;                     // la voce speculare non si conta due volte
+    if(x.t && x.t < lim) r.push({ t:x.t, by:x.by, az:"nuova", a:x.a, a2:x.altro, txt:testoVoce(x), storico:true });
+    if(x.mod && x.mod.t && x.mod.t < lim) r.push({ t:x.mod.t, by:x.mod.by, az:"modifica", a:x.a, a2:x.altro, txt:testoVoce(x), storico:true });
+    if(x.del && x.delT && x.delT < lim) r.push({ t:x.delT, by:x.delBy, az:"elimina", a:x.a, a2:x.altro, txt:testoVoce(x), storico:true });
+  });
+  return r;
+}
+function logCompleto(log, voci, chiaveAtleta){
+  const l = log || [], primo = l.length ? l.reduce((m, e) => e.t < m ? e.t : m, l[0].t) : "";
+  return l.concat(eventiStorici(voci, primo)).filter(e => !chiaveAtleta || e.a === chiaveAtleta || e.a2 === chiaveAtleta).sort((a, b) => a.t < b.t ? 1 : a.t > b.t ? -1 : 0);
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -173,7 +192,7 @@ const ponte = () => window.pranziApp || null;
 // stato Generale
 let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone", filtro = "tutti", cerca = "", cestino = false, aperti = new Set(), delPending = null, delTimer = null;
 // stato Atleti
-let cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
+let cLog = [], cVista = "lista", cLogFiltro = "", cLogDa = "lista", cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
 // pagina
 let aperta = false, sezione = "atleti";
 
@@ -183,16 +202,16 @@ async function scrivi(fn){
     tx.set(REF, { items: fn(cur) });
   });
 }
-async function cScrivi(fn){
+async function cScrivi(fn, ev){
   await runTransaction(db, async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
-    tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []) }));
+    tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
-async function cScriviEsterni(fn){
+async function cScriviEsterni(fn, ev){
   await runTransaction(db, async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
-    tx.set(REF_C, Object.assign({}, dati, { items: dati.items || [], esterni: fn(dati.esterni || []) }));
+    tx.set(REF_C, Object.assign({}, dati, { items: dati.items || [], esterni: fn(dati.esterni || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
 
@@ -402,14 +421,34 @@ function cSvuotaForm(){
   $("cvDesc").value = ""; $("cvImp").value = ""; $("cvData").value = oggi(); $("cvLink").value = ""; $("cvErr").textContent = "";
   cDisegnaControlli();
 }
+const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"] };
+function cDisegnaLog(){
+  const lista = logCompleto(cLog, cVoci, cLogFiltro);
+  const quando = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("it-IT", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }); };
+  const p = cLogFiltro ? atletaDa(cLogFiltro) : null;
+  $("cvLogTit").textContent = cLogFiltro ? "Modifiche di " + (p ? nomeCompleto(p) : "questo atleta") : "Tutte le modifiche";
+  $("cvLogList").innerHTML = lista.length ? lista.slice(0, 300).map(e => {
+    const a = AZ_LOG[e.az] || ["•", e.az], pa = e.a ? atletaDa(e.a) : null, chi = e.chi || (pa ? nomeCompleto(pa) : "");
+    return '<div style="padding:10px 12px; border-top:1px solid var(--border);">'
+      + '<div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink-soft);"><span>' + esc(quando(e.t)) + '</span><b>' + esc(e.by || "?") + '</b></div>'
+      + '<div style="font-size:14px; font-weight:700; margin-top:2px;">' + a[0] + " " + esc(a[1]) + (chi && !cLogFiltro ? " · " + esc(chi) : "") + '</div>'
+      + '<div style="font-size:13px; word-break:break-word;">' + esc(e.txt || "") + '</div>'
+      + (e.prima ? '<div style="font-size:12px; color:var(--ink-soft); word-break:break-word;">prima: ' + esc(e.prima) + '</div>' : '')
+      + (e.storico ? '<div style="font-size:11.5px; color:var(--ink-soft);">(voce precedente al registro: dettagli parziali)</div>' : '') + '</div>';
+  }).join("") : '<div style="padding:14px; font-size:13px; color:var(--ink-soft);">Ancora nessuna modifica.</div>';
+}
+function cApriLog(da, filtro){ cLogDa = da; cLogFiltro = filtro || ""; cVai("log"); }
 function cVai(v){
+  cVista = v;
   $("cvLista").style.display = v === "lista" ? "" : "none";
   $("cvScheda").style.display = v === "scheda" ? "" : "none";
+  $("cvLogView").style.display = v === "log" ? "" : "none";
   if(v === "lista"){ cSel = null; cDisegnaElenco(); }
+  else if(v === "log"){ cDisegnaLog(); }
   else { cCestino = false; cDelPending = null; cRiempiCollega(); cSvuotaForm(); cDisegnaScheda(); }
   $("daOverlay").scrollTop = 0;
 }
-function cRidisegna(){ if(!aperta || sezione !== "atleti") return; if(cSel) cDisegnaScheda(); else cDisegnaElenco(); }
+function cRidisegna(){ if(!aperta || sezione !== "atleti") return; if(cVista === "log") cDisegnaLog(); else if(cSel) cDisegnaScheda(); else cDisegnaElenco(); }
 async function cSalva(){
   const desc = $("cvDesc").value.trim(), imp = importo($("cvImp").value), d = $("cvData").value || oggi(), altro = $("cvLink").value;
   if(!imp){ $("cvErr").textContent = "Scrivi un importo valido."; return; }
@@ -417,8 +456,16 @@ async function cSalva(){
   $("cvErr").textContent = "";
   const by = nomeOp() || "?", t = new Date().toISOString(), id = cEditId, st = ponte().stagione();
   try{
-    if(id) await cScrivi(c => aggiornaVoci(c, id, { desc, eur:imp, d, lato:cLato }, by, t));
-    else { const nuove = creaVoci({ st, a:cSel, altro, d, desc, eur:imp, lato:cLato, by, t, id:nuovoId(), id2:nuovoId() }); await cScrivi(c => c.concat(nuove)); }
+    const chi = nomeCompleto(atletaDa(cSel) || {});
+    if(id){
+      const vecchia = cVoci.find(y => y.id === id) || {};
+      await cScrivi(c => aggiornaVoci(c, id, { desc, eur:imp, d, lato:cLato }, by, t),
+        [{ t, by, az:"modifica", a:vecchia.a || cSel, a2:vecchia.altro || "", chi, txt:testoVoce({ lato:cLato, eur:imp, desc }), prima:vecchia.desc != null ? testoVoce(vecchia) : "" }]);
+    } else {
+      const nuove = creaVoci({ st, a:cSel, altro, d, desc, eur:imp, lato:cLato, by, t, id:nuovoId(), id2:nuovoId() });
+      const altroP = altro ? atletaDa(altro) : null;
+      await cScrivi(c => c.concat(nuove), [{ t, by, az:"nuova", a:cSel, a2:altro, chi, txt:testoVoce({ lato:cLato, eur:imp, desc }) + (altro ? " · collegata a " + (altroP ? nomeCompleto(altroP) : "un altro atleta") : "") }]);
+    }
     cSvuotaForm();
   }catch(e){ $("cvErr").textContent = "Non salvato: controlla la connessione e riprova."; }
 }
@@ -431,7 +478,8 @@ function cModifica(id){
 }
 async function cCancella(id, flag){
   const by = nomeOp() || "?", t = new Date().toISOString();
-  try{ await cScrivi(c => segnaCancellata(c, id, flag, by, t)); }catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
+  const x = cVoci.find(y => y.id === id) || {};
+  try{ await cScrivi(c => segnaCancellata(c, id, flag, by, t), [{ t, by, az:flag ? "elimina" : "ripristina", a:x.a || cSel, a2:x.altro || "", chi:nomeCompleto(atletaDa(x.a || cSel) || {}), txt:testoVoce(x) }]); }catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
 }
 async function cAggiungiEsterno(){
   const nome = $("cvEstNome").value.trim().replace(/\s+/g, " "), err = $("cvEstErr");
@@ -440,7 +488,7 @@ async function cAggiungiEsterno(){
   if(cEsterni.some(e => normK(e.nome) === k)){ err.textContent = "C'è già un esterno con questo nome."; return; }
   err.textContent = "";
   try{
-    await cScriviEsterni(c => c.concat([{ nome:cap(nome) }]));
+    await cScriviEsterni(c => c.concat([{ nome:cap(nome) }]), [{ t:new Date().toISOString(), by:nomeOp() || "?", az:"esterno+", a:k, chi:cap(nome), txt:"Aggiunto all'elenco degli esterni" }]);
     $("cvEstNome").value = "";
     if(atleti().some(p => chiave(p) === k)) err.textContent = "Salvato. Esiste anche un atleta con questo nome: qui comparirà solo dopo averlo cancellato dalla pagina Atleti dell'app.";
   }catch(e){ err.textContent = "Non salvato: controlla la connessione."; }
@@ -450,7 +498,7 @@ async function cRimuoviEsterno(){
   const k = cSel;
   if(cVoci.some(x => !x.del && (x.a === k || x.altro === k))){ $("cvErr").textContent = "Ha ancora delle voci: cancellale prima, poi potrai rimuoverlo."; return; }
   if(!confirm("Rimuovere «" + nomeCompleto(p) + "» dall'elenco degli esterni?")) return;
-  try{ await cScriviEsterni(c => c.filter(e => normK(e.nome) !== k)); cVai("lista"); }
+  try{ await cScriviEsterni(c => c.filter(e => normK(e.nome) !== k), [{ t:new Date().toISOString(), by:nomeOp() || "?", az:"esterno-", a:k, chi:nomeCompleto(p), txt:"Tolto dall'elenco degli esterni" }]); cVai("lista"); }
   catch(e){ $("cvErr").textContent = "Non rimosso: controlla la connessione."; }
 }
 async function cCopiaSaldi(){
@@ -472,7 +520,7 @@ function mostraSezione(){
 function avvia(){
   $("daGate").style.display = "none"; $("daBody").style.display = "";
   if(unsubC) unsubC();
-  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cRidisegna(); },
+  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cLog = s.exists() ? (s.data().log || []) : []; cRidisegna(); },
     () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
   mostraSezione();
 }
@@ -485,7 +533,7 @@ function apri(){
 function chiudi(){
   aperta = false; $("daOverlay").style.display = "none";
   if(unsubC){ unsubC(); unsubC = null; }
-  items = []; cVoci = []; cEsterni = []; cSel = null; sezione = "atleti";
+  items = []; cVoci = []; cEsterni = []; cLog = []; cSel = null; sezione = "atleti";
 }
 
 function creaUI(){
@@ -516,7 +564,7 @@ function creaUI(){
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvDiag"></div>'
-    + '<button id="cvCopia" class="bk-btn sec">📋 Copia i saldi di tutti</button>'
+    + '<div style="display:flex; gap:8px;"><button id="cvLogBtn" class="bk-btn sec" style="flex:1;">📜 Modifiche</button><button id="cvCopia" class="bk-btn sec" style="flex:1;">📋 Copia i saldi</button></div>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvScheda" style="display:none;">'
     + '<button id="cvIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Elenco atleti</button>'
@@ -532,8 +580,13 @@ function creaUI(){
     + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Esempio: Iezzi vende gli sci a Franzosi. Su Iezzi scrivi «Vendita Nordica 157», 200 €, <b>Avere</b>, collega Franzosi: su Franzosi compare da solo la stessa voce a <b>Dare</b>. Modificarla o cancellarla cambia anche l\'altra.</div>'
     + '<div id="cvErr" style="font-size:13px; font-weight:700; color:#B42318; min-height:16px; margin-bottom:6px;"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvSalva" class="bk-btn" style="margin:0; flex:1;">Aggiungi</button><button id="cvAnnulla" class="bk-btn sec" style="margin:0; flex:1; display:none;">Annulla</button></div></div>'
-    + '<button id="cvCest" class="bk-btn sec" style="margin-top:14px;">🗑 Voci cancellate</button>'
+    + '<div style="display:flex; gap:8px; margin-top:14px;"><button id="cvLogSch" class="bk-btn sec" style="margin:0; flex:1;">📜 Modifiche</button><button id="cvCest" class="bk-btn sec" style="margin:0; flex:1;">🗑 Voci cancellate</button></div>'
     + '<button id="cvEstDel" class="bk-btn sec" style="margin-top:8px; display:none;">Rimuovi questo esterno</button></div></div>'
+    + '<div id="cvLogView" style="display:none;">'
+    + '<button id="cvLogIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Indietro</button>'
+    + '<div id="cvLogTit" style="font-weight:800; font-size:16px; margin-bottom:8px;"></div>'
+    + '<div id="cvLogList" style="background:#fff; border:1px solid var(--border); border-radius:12px; overflow:hidden;"></div>'
+    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-top:10px;">Qui compaiono le modifiche ai conti degli atleti: voci aggiunte, cambiate, cancellate e ripristinate. Si conservano le ultime 500. Pranzi, acconti e Ski room si vedono nel registro «📜 Modifiche» dell\'app.</div></div>'
     + '</div>';
   document.body.appendChild(ov);
 
@@ -557,6 +610,9 @@ function creaUI(){
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
+  $("cvLogBtn").addEventListener("click", () => cApriLog("lista", ""));
+  $("cvLogSch").addEventListener("click", () => cApriLog("scheda", cSel));
+  $("cvLogIndietro").addEventListener("click", () => cVai(cLogDa === "scheda" && cSel ? "scheda" : "lista"));
   const apriDaElenco = e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } };
   $("cvRighe").addEventListener("click", apriDaElenco);
   $("cvEstRighe").addEventListener("click", apriDaElenco);
