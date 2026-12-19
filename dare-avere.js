@@ -180,6 +180,42 @@ function logCompleto(log, voci, chiaveAtleta){
   const l = log || [], primo = l.length ? l.reduce((m, e) => e.t < m ? e.t : m, l[0].t) : "";
   return l.concat(eventiStorici(voci, primo)).filter(e => !chiaveAtleta || e.a === chiaveAtleta || e.a2 === chiaveAtleta).sort((a, b) => a.t < b.t ? 1 : a.t > b.t ? -1 : 0);
 }
+// ----- importazione delle schede da un file di testo (Atleta;Descrizione;Lato;Importo;Collega) -----
+function leggiCsvSchede(testo){
+  const righe = String(testo || "").replace(/^\uFEFF/, "").split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+  if(!righe.length) return [];
+  const sep = righe[0].indexOf(";") >= 0 ? ";" : "\t";
+  return righe.map(r => r.split(sep).map(c => c.trim())).filter(c => norm(c[0]) !== "atleta" && c.length >= 4);
+}
+function pianoImport(righe, persone, esterni, esistenti, st, opz){
+  const chiavi = persone.map(chiave), ord = t => normK(t).split(" ").sort().join(" ");
+  const trova = nome => { const k = normK(nome); if(chiavi.indexOf(k) >= 0) return k; const i = chiavi.findIndex(c => ord(c) === ord(nome)); return i >= 0 ? chiavi[i] : ""; };
+  const est = (esterni || []).map(e => normK(e.nome));
+  const merc = est.find(k => k.indexOf("MERCATINO") >= 0) || chiavi.find(k => k.indexOf("MERCATINO") >= 0) || "";
+  const r = { voci:[], nonTrovati:[], saltate:0, doppie:0, senzaLink:[], nuovoMerc:false, totali:{} };
+  const visti = (esistenti || []).filter(x => x.st === st && !x.del).slice();
+  (righe || []).forEach(c => {
+    const nome = c[0], desc = c[1], lato = norm(c[2]) === "avere" ? "avere" : "dare", eur = importo(c[3]), collega = c[4] || "";
+    const a = trova(nome);
+    if(!a){ if(r.nonTrovati.indexOf(nome) < 0) r.nonTrovati.push(nome); return; }
+    if(!eur || !desc) return;
+    if(opz && opz.saltaAcconto && norm(desc) === "acconto gare"){ r.saltate++; return; }
+    let altro = "";
+    if(collega){
+      altro = trova(collega);
+      if(!altro && norm(collega).indexOf("mercatino") >= 0){
+        if(opz && opz.mercatino){ altro = merc || "MERCATINO ESTERNI"; if(!merc) r.nuovoMerc = true; }
+      } else if(!altro && r.senzaLink.indexOf(collega) < 0) r.senzaLink.push(collega);
+    }
+    if(visti.some(x => x.a === a && x.desc === desc && tondo(x.eur) === eur && x.lato === lato)){ r.doppie++; return; }
+    visti.push({ a, desc, eur, lato });
+    r.voci.push({ a, altro, lato, desc, eur });
+    const t = r.totali[a] = r.totali[a] || { dare:0, avere:0 };
+    t[lato] = tondo(t[lato] + eur);
+    if(altro && chiavi.indexOf(altro) >= 0){ const t2 = r.totali[altro] = r.totali[altro] || { dare:0, avere:0 }; const l2 = opposto(lato); t2[l2] = tondo(t2[l2] + eur); }
+  });
+  return r;
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -192,7 +228,7 @@ const ponte = () => window.pranziApp || null;
 // stato Generale
 let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone", filtro = "tutti", cerca = "", cestino = false, aperti = new Set(), delPending = null, delTimer = null;
 // stato Atleti
-let cLog = [], cVista = "lista", cLogFiltro = "", cLogDa = "lista", cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
+let impPiano = null, cLog = [], cVista = "lista", cLogFiltro = "", cLogDa = "lista", cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
 // pagina
 let aperta = false, sezione = "atleti";
 
@@ -501,6 +537,43 @@ async function cRimuoviEsterno(){
   try{ await cScriviEsterni(c => c.filter(e => normK(e.nome) !== k), [{ t:new Date().toISOString(), by:nomeOp() || "?", az:"esterno-", a:k, chi:nomeCompleto(p), txt:"Tolto dall'elenco degli esterni" }]); cVai("lista"); }
   catch(e){ $("cvErr").textContent = "Non rimosso: controlla la connessione."; }
 }
+function impLeggi(){
+  const righe = leggiCsvSchede($("cvImpTxt").value);
+  return { righe, piano: pianoImport(righe, atleti(), cEsterni, cVoci, ponte().stagione(), { mercatino:$("cvImpMerc").checked, saltaAcconto:$("cvImpAcc").checked }) };
+}
+function impControlla(){
+  const out = $("cvImpOut"), go = $("cvImpGo");
+  go.style.display = "none"; impPiano = null;
+  if(!$("cvImpTxt").value.trim()){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Scegli il file o incolla il testo.</div>'; return; }
+  const { righe, piano } = impLeggi();
+  if(!righe.length){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non trovo righe valide: il file deve avere le colonne Atleta;Descrizione;Lato;Importo;Collega.</div>'; return; }
+  impPiano = piano;
+  const nomi = k => { const p = atletaDa(k); return p ? nomeCompleto(p) : k; };
+  const tot = Object.keys(piano.totali).sort((a, b) => nomi(a).localeCompare(nomi(b), "it")).map(k => { const t = piano.totali[k]; return '<div style="display:flex; justify-content:space-between; gap:8px; font-size:13px;"><span>' + esc(nomi(k)) + '</span><b>' + esc(fmt(tondo(t.dare - t.avere))) + '</b></div>'; }).join("");
+  out.innerHTML = '<div style="font-size:13.5px; font-weight:700; margin:8px 0 4px;">' + piano.voci.length + ' voci da inserire</div>'
+    + (tot ? '<div style="font-size:12px; color:var(--ink-soft); margin-bottom:4px;">Totale delle voci importate per atleta (dare − avere), senza pranzi e gare automatici:</div>' + tot : '')
+    + (piano.saltate ? '<div style="font-size:12.5px; margin-top:6px;">Saltate ' + piano.saltate + ' righe «Acconto gare».</div>' : '')
+    + (piano.doppie ? '<div style="font-size:12.5px; margin-top:6px;">' + piano.doppie + ' righe sono già presenti e non si ripetono.</div>' : '')
+    + (piano.nuovoMerc ? '<div style="font-size:12.5px; margin-top:6px;">Verrà creato l\'esterno «Mercatino Esterni».</div>' : '')
+    + (piano.senzaLink.length ? '<div style="font-size:12.5px; margin-top:6px; color:#B42318;">Collegamento non trovato (le voci restano senza collegamento): ' + esc(piano.senzaLink.join(", ")) + '</div>' : '')
+    + (piano.nonTrovati.length ? '<div style="font-size:12.5px; margin-top:6px; color:#B42318; font-weight:700;">Atleti non trovati in questa stagione, non importati: ' + esc(piano.nonTrovati.join(", ")) + '</div>' : '');
+  go.style.display = piano.voci.length ? "" : "none";
+}
+async function impEsegui(){
+  const out = $("cvImpOut"), { piano } = impLeggi();
+  if(!piano.voci.length){ return; }
+  const by = nomeOp() || "?", t = new Date().toISOString(), st = ponte().stagione(), d = oggi();
+  $("cvImpGo").disabled = true;
+  try{
+    if(piano.nuovoMerc) await cScriviEsterni(c => c.some(e => normK(e.nome) === "MERCATINO ESTERNI") ? c : c.concat([{ nome:"Mercatino Esterni" }]), []);
+    const nuove = [];
+    piano.voci.forEach(v => creaVoci({ st, a:v.a, altro:v.altro, d, desc:v.desc, eur:v.eur, lato:v.lato, by, t, id:nuovoId(), id2:nuovoId() }).forEach(x => nuove.push(x)));
+    await cScrivi(c => c.concat(nuove), [{ t, by, az:"nuova", a:"", chi:"Importazione", txt:"Importate " + piano.voci.length + " voci da file" }]);
+    out.innerHTML = '<div style="color:#1E8E4E; font-weight:800; font-size:14px; margin-top:8px;">Fatto: ' + piano.voci.length + ' voci importate. Apri gli atleti per controllarle.</div>';
+    $("cvImpTxt").value = ""; $("cvImpGo").style.display = "none"; impPiano = null;
+  }catch(e){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non importato: controlla la connessione e riprova.</div>'; }
+  $("cvImpGo").disabled = false;
+}
 async function cCopiaSaldi(){
   aggiornaIscrizioni();
   const righe = tuttiConti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
@@ -563,6 +636,16 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
+    + '<div id="cvImp" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
+    + '<div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Scegli il file delle schede (colonne Atleta;Descrizione;Lato;Importo;Collega) oppure incolla il testo qui sotto. Prima di scrivere ti mostro un riepilogo.</div>'
+    + '<input id="cvImpFile" type="file" accept=".csv,.txt,text/csv,text/plain" style="margin-bottom:8px; max-width:100%;">'
+    + '<textarea id="cvImpTxt" rows="4" placeholder="…oppure incolla qui" style="' + campo + ' margin-bottom:8px;"></textarea>'
+    + '<label style="display:flex; gap:8px; align-items:flex-start; font-size:13px; margin-bottom:6px;"><input id="cvImpMerc" type="checkbox" checked> <span>Collega le voci «Mercatino» al conto Mercatino Esterni</span></label>'
+    + '<label style="display:flex; gap:8px; align-items:flex-start; font-size:13px; margin-bottom:8px;"><input id="cvImpAcc" type="checkbox" checked> <span>Salta le righe «Acconto gare» (sono già nell\'app)</span></label>'
+    + '<button id="cvImpCheck" class="bk-btn sec" style="margin:0 0 6px;">Controlla</button>'
+    + '<div id="cvImpOut"></div>'
+    + '<button id="cvImpGo" class="bk-btn" style="display:none; margin-top:8px;">Importa ora</button></div>'
     + '<div id="cvDiag"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvLogBtn" class="bk-btn sec" style="flex:1;">📜 Modifiche</button><button id="cvCopia" class="bk-btn sec" style="flex:1;">📋 Copia i saldi</button></div>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
@@ -610,6 +693,12 @@ function creaUI(){
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
+  $("cvImpBtn").addEventListener("click", () => { const b = $("cvImp"); b.style.display = b.style.display === "none" ? "" : "none"; });
+  $("cvImpFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { $("cvImpTxt").value = String(r.result || ""); impControlla(); }; r.readAsText(f, "utf-8"); });
+  $("cvImpCheck").addEventListener("click", impControlla);
+  $("cvImpMerc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
+  $("cvImpAcc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
+  $("cvImpGo").addEventListener("click", impEsegui);
   $("cvLogBtn").addEventListener("click", () => cApriLog("lista", ""));
   $("cvLogSch").addEventListener("click", () => cApriLog("scheda", cSel));
   $("cvLogIndietro").addEventListener("click", () => cVai(cLogDa === "scheda" && cSel ? "scheda" : "lista"));
