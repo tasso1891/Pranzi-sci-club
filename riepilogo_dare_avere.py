@@ -239,7 +239,9 @@ def main():
         open("dare-avere-%s.xlsx" % giorno, "wb").write(xlsx); print(testo); return
     m = EmailMessage()
     m["Subject"] = "Dare/Avere – %d modifiche del %s" % (len(mod), giorno.strftime("%d/%m/%Y"))
-    m["From"] = os.environ["GMAIL_USER"]; m["To"] = os.environ["MAIL_A"]
+    # destinatari: se c'è il segreto MAIL_DARE_AVERE (più indirizzi separati da virgola) usa quello, altrimenti MAIL_A
+    dest = [x.strip() for x in (os.environ.get("MAIL_DARE_AVERE") or os.environ["MAIL_A"]).replace(";", ",").split(",") if x.strip()]
+    m["From"] = os.environ["GMAIL_USER"]; m["To"] = ", ".join(dest)
     m.set_content(testo)
     m.add_attachment(xlsx, maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename="dare-avere-%s.xlsx" % giorno)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as s:
