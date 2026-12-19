@@ -7,7 +7,7 @@ import {initializeApp, getApps, getApp} from "https://www.gstatic.com/firebasejs
 import {getFirestore, doc, onSnapshot, runTransaction} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
 // ---- impostazioni da modificare qui ----
-const AMMESSI = ["paolo", "erico"];   // basta una parola del nome: "Paolo" o "Paolo Rossi" vanno bene
+const AMMESSI = ["paolo", "erico", "enrico"];   // basta una parola del nome: "Paolo" o "Paolo Rossi" vanno bene
 const CODICE = "";                    // facoltativo: un codice (es. "4821") chiesto una volta per telefono; vuoto = nessun codice
 // ----------------------------------------
 
