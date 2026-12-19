@@ -128,6 +128,23 @@ function segnaCancellata(items, id, flag, by, t){
 function csvSaldi(righe){
   return ["Atleta;Dare;Avere;Totale"].concat(righe.map(r => [r.nome, String(r.dare).replace(".", ","), String(r.avere).replace(".", ","), String(r.tot).replace(".", ",")].join(";"))).join("\n");
 }
+// controllo iscrizioni: per ogni cartella dell'ordine di partenza dice se l'iscrizione viene addebitata e, se no, perché
+function diagnosiIscrizioni(gare, start, chiaviAtleti){
+  const noti = new Set(chiaviAtleti || []);
+  return (start || []).map(c => {
+    const g = (gare || []).find(x => x.id === c.garaId);
+    const nomi = [...new Set((c.files || []).flatMap(f => (f.atleti || []).map(a => normK(a.n))).filter(Boolean))];
+    const fuori = nomi.filter(n => !noti.has(n));
+    const r = { cartella:c.nome || "(senza nome)", gara:g ? g.titolo : "", atleti:nomi.length, fuori:fuori.length, ok:false, msg:"" };
+    if(!c.garaId) r.msg = "nessuna gara collegata: scegli la gara nella cartella";
+    else if(!g) r.msg = "la gara collegata non è nel calendario di questa stagione";
+    else if(!importo(g.iscrizione)) r.msg = "la gara «" + g.titolo + "» non ha la tariffa iscrizione (scrivila nel Calendario)";
+    else if(!nomi.length) r.msg = "nei PDF di questa cartella non risulta nessun atleta";
+    else { r.ok = true; r.msg = nomi.length + (nomi.length === 1 ? " atleta" : " atleti") + " × " + eur(importo(g.iscrizione)) + " · gara «" + g.titolo + "»"; }
+    if(r.ok && fuori.length) r.msg += " · ⚠️ " + fuori.length + (fuori.length === 1 ? " nome non corrisponde" : " nomi non corrispondono") + " a un atleta dell'elenco";
+    return r;
+  });
+}
 // esterni (es. "Mercatino esterni"): contropartite che non sono atleti, esistono solo qui; se un atleta ha lo stesso nome vale l'atleta
 function esterniComePersone(esterni, atl){
   const chiavi = new Set((atl || []).map(chiave));
@@ -270,9 +287,10 @@ const nomeCompleto = p => cap((p.cognome || "") + " " + (p.nome || "")).trim();
 function esterniLista(){ return esterniComePersone(cEsterni, atleti()); }
 function tuttiConti(){ return atleti().concat(esterniLista()); }
 function atletaDa(k){ return tuttiConti().find(p => chiave(p) === k); }
-let cIscr = {};
+let cIscr = {}, cPonteVecchio = false, cDiagAperta = false;
 function aggiornaIscrizioni(){
   const b = ponte();
+  cPonteVecchio = !!b && typeof b.gareDati !== "function";
   try{ const g = (b && typeof b.gareDati === "function") ? b.gareDati() : null; cIscr = g ? iscrizioniPerAtleta(g.gare, g.start) : {}; }catch(e){ cIscr = {}; }
 }
 function contoDi(p){ const b = ponte(); return conto(p, cVoci, b.prezzo(), b.stagione(), cIscr[chiave(p)] || []); }
@@ -285,13 +303,31 @@ function rigaElenco(x){
   return '<button data-cv-apri="' + esc(chiave(x.p)) + '" style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:8px; text-align:left; font:inherit; color:inherit; cursor:pointer;">'
     + '<div style="font-weight:700; font-size:15px;">' + esc(nomeCompleto(x.p)) + '</div><div style="font-size:13.5px; text-align:right;">' + badge(x.c.tot) + '</div></button>';
 }
+function disegnaDiagnosi(){
+  const b = ponte(), box = $("cvDiag"); if(!box) return;
+  let righe = [], errore = "";
+  if(b && typeof b.gareDati === "function"){
+    try{ const g = b.gareDati(); righe = diagnosiIscrizioni(g.gare, g.start, atleti().map(chiave)); }catch(e){ errore = "Errore nel leggere le gare: " + (e && e.message || e); }
+  } else errore = "L'app non passa i dati delle gare: aggiorna index.html su GitHub e riapri l'app.";
+  const addebitate = Object.keys(cIscr).reduce((t, k) => t + cIscr[k].length, 0);
+  let corpo;
+  if(errore) corpo = '<div style="font-size:13px; color:#B42318; font-weight:700; line-height:1.45;">' + esc(errore) + '</div>';
+  else if(!righe.length) corpo = '<div style="font-size:13px; line-height:1.45;">Nessuna cartella in <b>Gare → Ordine di partenza</b> per questa stagione. Crea una cartella e carica il PDF.</div>';
+  else corpo = '<div style="font-size:13px; margin-bottom:6px;">Iscrizioni addebitate in tutto: <b>' + addebitate + '</b></div>' + righe.map(r =>
+    '<div style="padding:8px 0; border-top:1px solid var(--border); font-size:13px; line-height:1.45;"><b>📁 ' + esc(r.cartella) + '</b><br><span style="color:' + (r.ok ? "#1E8E4E" : "#B42318") + ';">' + (r.ok ? "✓ " : "✗ ") + esc(r.msg) + '</span></div>').join("");
+  box.innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
+    + '<button data-cv-diag="1" style="width:100%; display:flex; justify-content:space-between; align-items:center; background:none; border:none; font:inherit; font-weight:800; color:inherit; padding:0; cursor:pointer;"><span>🔍 Controllo iscrizioni gare</span><span>' + (cDiagAperta ? "⌃" : "⌄") + '</span></button>'
+    + (cDiagAperta ? '<div style="margin-top:8px;">' + corpo + '</div>' : '') + '</div>';
+}
 function cDisegnaElenco(){
   aggiornaIscrizioni();
+  disegnaDiagnosi();
   if(!ponte()){ $("cvRighe").innerHTML = '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Dati dell\'app non disponibili: ricarica la pagina.</div>'; return; }
   const q = normK(cCerca), atl = atleti().map(p => ({ p, c:contoDi(p) })), est = esterniLista().map(p => ({ p, c:contoDi(p) })), tutti = atl.concat(est);
   const daPagare = tondo(tutti.reduce((t, x) => t + (x.c.tot > 0 ? x.c.tot : 0), 0)), daRest = tondo(tutti.reduce((t, x) => t + (x.c.tot < 0 ? -x.c.tot : 0), 0));
   const box = (tit, val, col) => '<div style="flex:1; background:#fff; border:1px solid var(--border); border-radius:14px; padding:10px 8px; text-align:center;"><div style="font-size:11px; font-weight:800; color:var(--ink-soft); text-transform:uppercase;">' + tit + '</div><div style="font-size:18px; font-weight:800; margin-top:3px; color:' + col + ';">' + esc(val) + '</div></div>';
-  $("cvSum").innerHTML = '<div style="display:flex; gap:8px;">' + box("Da incassare", eur(daPagare), "#C0392B") + box("Da restituire", eur(daRest), "#1E8E4E") + '</div>';
+  $("cvSum").innerHTML = '<div style="display:flex; gap:8px;">' + box("Da incassare", eur(daPagare), "#C0392B") + box("Da restituire", eur(daRest), "#1E8E4E") + '</div>'
+    + (cPonteVecchio ? '<div style="margin-top:8px; padding:10px 12px; border-radius:12px; background:#FFF6D6; border:1px solid #F2B705; font-size:13px; line-height:1.45;">⚠️ Le iscrizioni alle gare non arrivano: manca l\'aggiornamento di <b>index.html</b> su GitHub (o l\'app tiene in memoria la versione vecchia: chiudila e riaprila).</div>' : '');
   const filtra = L => L.filter(x => !q || normK(nomeCompleto(x.p)).includes(q));
   const la = filtra(atl), le = filtra(est);
   $("cvRighe").innerHTML = la.length ? la.map(rigaElenco).join("") : '<div style="font-size:13px; color:var(--ink-soft); padding:14px 0;">Nessun atleta trovato.</div>';
@@ -495,6 +531,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<div id="cvDiag"></div>'
     + '<button id="cvCopia" class="bk-btn sec">📋 Copia i saldi di tutti</button>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvScheda" style="display:none;">'
@@ -563,6 +600,7 @@ function creaUI(){
   const apriDaElenco = e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } };
   $("cvRighe").addEventListener("click", apriDaElenco);
   $("cvEstRighe").addEventListener("click", apriDaElenco);
+  $("cvDiag").addEventListener("click", e => { if(e.target.closest("[data-cv-diag]")){ cDiagAperta = !cDiagAperta; disegnaDiagnosi(); } });
   $("cvEstAdd").addEventListener("click", cAggiungiEsterno);
   $("cvEstDel").addEventListener("click", cRimuoviEsterno);
   $("cvIndietro").addEventListener("click", () => cVai("lista"));
