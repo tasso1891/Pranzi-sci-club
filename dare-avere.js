@@ -318,10 +318,12 @@ async function cScrivi(fn, ev){
     tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
-async function sScrivi(fn){
+async function sScrivi(fn, ev){
   await runTransaction(db, async tx => {
     const s = await tx.get(REF_S), dati = s.exists() ? s.data() : {};
+    const c = ev && ev.length ? await tx.get(REF_C) : null;
     tx.set(REF_S, Object.assign({}, dati, { items: fn(dati.items || []) }));
+    if(c){ const d = c.exists() ? c.data() : {}; tx.set(REF_C, Object.assign({}, d, { log: aggiungiLog(d.log, ev) })); }   // le modifiche agli sci vanno anche nel registro
   });
 }
 async function cScriviEsterni(fn, ev){
@@ -538,7 +540,7 @@ function cSvuotaForm(){
   $("cvDesc").value = ""; $("cvImp").value = ""; $("cvData").value = oggi(); $("cvLink").value = ""; $("cvErr").textContent = "";
   cDisegnaControlli();
 }
-const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"] };
+const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"], "sci+":["⛷", "Sci aggiunti"], "sci>":["🔴", "Sci assegnato"], "sci<":["⚪", "Sci rientrato"], "sci~":["⛷", "Sci modificato"], "sci-":["⛷", "Sci eliminato"] };
 function cDisegnaLog(){
   const lista = logCompleto(cLog, cVoci, cLogFiltro);
   const quando = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("it-IT", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }); };
@@ -662,6 +664,7 @@ async function impEsegui(){
   $("cvImpGo").disabled = false;
 }
 const SCI_ROSSO = "#D92D20";
+function nomeSci(k){ if(!k) return ""; const p = atletaDa(k); return p ? nomeCompleto(p) : k; }
 function sDisegna(){
   if(!$("sLista")) return;
   const n = contaSci(sItems), nomeDi = k => { const p = atletaDa(k); return p ? nomeCompleto(p) : k; };
@@ -700,11 +703,11 @@ async function sAggiungi(){
   err.textContent = "";
   const by = nomeOp() || "?", t = new Date().toISOString();
   const nuovi = nomi.map(nome => ({ id:nuovoId(), nome, note:"", a:"", dal:"", by, t }));
-  try{ await sScrivi(c => c.concat(nuovi)); $("sNuovi").value = ""; err.textContent = nuovi.length === 1 ? "Aggiunto 1 sci." : "Aggiunti " + nuovi.length + " sci."; }
+  try{ await sScrivi(c => c.concat(nuovi), [{ t, by, az:"sci+", chi:"Affitto sci", txt:nuovi.length + (nuovi.length === 1 ? " sci: " : " sci: ") + nomi.join(", ") }]); $("sNuovi").value = ""; err.textContent = nuovi.length === 1 ? "Aggiunto 1 sci." : "Aggiunti " + nuovi.length + " sci."; }
   catch(e){ err.textContent = "Non salvato: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; }
 }
-async function sAzione(fn, msg){
-  try{ await sScrivi(fn); }catch(e){ $("sErr").textContent = msg || "Non riuscito: controlla la connessione."; }
+async function sAzione(fn, ev, msg){
+  try{ await sScrivi(fn, ev); }catch(e){ $("sErr").textContent = msg || "Non riuscito: controlla la connessione."; }
 }
 function sClick(e){
   const g = a => e.target.closest("[data-" + a + "]"), by = nomeOp() || "?", t = new Date().toISOString();
@@ -714,18 +717,22 @@ function sClick(e){
   if((b = g("s-ok"))){
     if(!sScelta){ $("sErr").textContent = "Scegli a chi assegnare lo sci."; return; }
     $("sErr").textContent = ""; const id = b.dataset.sOk, a = sScelta, d = sData || oggi(); sAssegnaId = null;
-    sAzione(c => assegnaSci(c, id, a, d, by, t)); return;
+    const x = sItems.find(y => y.id === id) || {};
+    sAzione(c => assegnaSci(c, id, a, d, by, t), [{ t, by, az:"sci>", a, chi:nomeSci(a), txt:(x.nome || "Sci") + " · dal " + dataBreve(d), prima:x.a ? "era di " + nomeSci(x.a) : "" }]); return;
   }
-  if((b = g("s-rit"))){ sAzione(c => restituisciSci(c, b.dataset.sRit, by, t)); return; }
+  if((b = g("s-rit"))){ const id = b.dataset.sRit, x = sItems.find(y => y.id === id) || {};
+    sAzione(c => restituisciSci(c, id, by, t), [{ t, by, az:"sci<", a:x.a || "", chi:nomeSci(x.a), txt:(x.nome || "Sci") + " rientrato" }]); return; }
   if((b = g("s-mod"))){ sAssegnaId = null; sEditId = sEditId === b.dataset.sMod ? null : b.dataset.sMod; sDisegna(); return; }
   if((b = g("s-save"))){
     const nome = $("sEdNome").value.replace(/\s+/g, " ").trim(), note = $("sEdNote").value.trim(), id = b.dataset.sSave;
     if(!nome){ $("sErr").textContent = "Il nome dello sci non può essere vuoto."; return; }
-    $("sErr").textContent = ""; sEditId = null; sAzione(c => modificaSci(c, id, nome, note, by, t)); return;
+    $("sErr").textContent = ""; sEditId = null; const x = sItems.find(y => y.id === id) || {};
+    sAzione(c => modificaSci(c, id, nome, note, by, t), [{ t, by, az:"sci~", a:x.a || "", chi:"Affitto sci", txt:nome + (note ? " · " + note : ""), prima:(x.nome || "") + (x.note ? " · " + x.note : "") }]); return;
   }
   if((b = g("s-del"))){
     const id = b.dataset.sDel;
-    if(sDelId === id){ clearTimeout(sDelTimer); sDelId = null; sAzione(c => eliminaSci(c, id)); }
+    if(sDelId === id){ clearTimeout(sDelTimer); sDelId = null; const x = sItems.find(y => y.id === id) || {};
+      sAzione(c => eliminaSci(c, id), [{ t, by, az:"sci-", a:x.a || "", chi:"Affitto sci", txt:(x.nome || "Sci") + (x.a ? " (era noleggiato a " + nomeSci(x.a) + ")" : "") }]); }
     else { sDelId = id; sDisegna(); clearTimeout(sDelTimer); sDelTimer = setTimeout(() => { sDelId = null; sDisegna(); }, 3500); }
   }
 }
@@ -821,7 +828,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic (importo e Acquisto/Vendita corretti)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic sera (Affitto sci nelle modifiche)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'

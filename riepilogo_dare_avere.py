@@ -10,7 +10,8 @@ PROJECT = "gestionale-422df"
 PREZZO = 13   # euro a pasto, come nell'app
 TZ = ZoneInfo("Europe/Rome")
 AZIONI = {"nuova": "Aggiunta", "modifica": "Modificata", "elimina": "Cancellata", "ripristina": "Ripristinata",
-          "esterno+": "Esterno aggiunto", "esterno-": "Esterno tolto"}
+          "esterno+": "Esterno aggiunto", "esterno-": "Esterno tolto",
+          "sci+": "Sci aggiunti", "sci>": "Sci assegnato", "sci<": "Sci rientrato", "sci~": "Sci modificato", "sci-": "Sci eliminato"}
 
 
 def http(url, data=None, headers=None, ammetti_404=False):
