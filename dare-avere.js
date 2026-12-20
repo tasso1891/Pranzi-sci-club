@@ -479,6 +479,8 @@ function cRiempiCollega(){
 function cDisegnaControlli(){
   $("cvLatoD").className = chip(cLato === "dare"); $("cvLatoA").className = chip(cLato === "avere");
   $("cvSalva").textContent = cEditId ? "Salva modifica" : "Aggiungi";
+  $("cvFormTit").textContent = cEditId ? "Modifica voce" : "Nuova voce";
+  $("cvLink").disabled = false;
   $("cvAnnulla").style.display = cEditId ? "" : "none";
   $("cvCest").textContent = cCestino ? "← Torna alla scheda" : "🗑 Voci cancellate";
 }
@@ -672,6 +674,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic, collegamento modificabile</div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
     + '<div id="cvImp" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
     + '<div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Scegli il file delle schede (colonne Atleta;Descrizione;Lato;Importo;Collega) oppure incolla il testo qui sotto. Prima di scrivere ti mostro un riepilogo.</div>'
@@ -691,7 +694,7 @@ function creaUI(){
     + '<div id="cvNome" style="text-align:center; font-size:18px; font-weight:800; color:#B42318; letter-spacing:.03em; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:10px;"></div>'
     + '<div id="cvTab"></div><div id="cvTot"></div>'
     + '<div id="cvForm" style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:14px;">'
-    + '<div style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
+    + '<div id="cvFormTit" style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
     + '<input id="cvDesc" placeholder="Descrizione (es. Acquisto attacco Marker)" style="' + campo + ' margin-bottom:8px;">'
     + '<div style="display:flex; gap:8px; margin-bottom:8px;"><input id="cvImp" inputmode="decimal" placeholder="Importo €" style="' + campo + ' flex:1; min-width:0;"><input id="cvData" type="date" style="' + campo + ' flex:1; min-width:0;"></div>'
     + '<div class="sr-chips" style="margin-bottom:8px;"><button id="cvLatoD" class="sr-chip">Dare (deve pagare)</button><button id="cvLatoA" class="sr-chip">Avere (ha a credito)</button></div>'
