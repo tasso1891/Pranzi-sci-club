@@ -109,11 +109,17 @@ function conto(p, voci, prezzo, st, iscr){
   const resto = tondo((Number(p.pagato) || 0) - ((Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length) * prezzo) - ((p.skiLog || []).reduce((t, x) => t + (Number(x.eur) || 0), 0)));
   return { auto, man, dare, avere, tot: tondo(dare - avere), restoPranzi: resto > 0 ? resto : 0 };
 }
+// «Vendita …» su un atleta è «Acquisto …» sull'altro (e viceversa); le altre descrizioni restano uguali
+function descSpeculare(desc){
+  const m = /^(\s*)(vendita|acquisto)\b/i.exec(String(desc || "")); if(!m) return desc;
+  const nuovo = m[2].toLowerCase() === "vendita" ? "acquisto" : "vendita";
+  return m[1] + (m[2][0] === m[2][0].toUpperCase() ? nuovo[0].toUpperCase() + nuovo.slice(1) : nuovo) + String(desc).slice(m[0].length);
+}
 // nuova voce (ed eventuale voce speculare sull'altro atleta, stessa "lid")
 function creaVoci(o){
   const base = { st:o.st, d:o.d, desc:o.desc, eur:o.eur, by:o.by, t:o.t, del:false };
   const v = [Object.assign({ id:o.id, a:o.a, lato:o.lato, altro:o.altro || "", lid:o.altro ? o.id : "" }, base)];
-  if(o.altro) v.push(Object.assign({ id:o.id2, a:o.altro, lato:opposto(o.lato), altro:o.a, lid:o.id }, base));
+  if(o.altro) v.push(Object.assign({ id:o.id2, a:o.altro, lato:opposto(o.lato), altro:o.a, lid:o.id }, base, { desc:descSpeculare(o.desc) }));
   return v;
 }
 // modifica: la voce collegata dell'altro atleta segue (importo, data, descrizione) con il lato opposto
@@ -121,7 +127,7 @@ function aggiornaVoci(items, id, mod, by, t){
   const x = items.find(y => y.id === id); if(!x) return items;
   return items.map(y => {
     if(y.id === id) return Object.assign({}, y, { desc:mod.desc, eur:mod.eur, d:mod.d, lato:mod.lato, mod:{ by, t } });
-    if(x.lid && y.lid === x.lid) return Object.assign({}, y, { desc:mod.desc, eur:mod.eur, d:mod.d, lato:opposto(mod.lato), mod:{ by, t } });
+    if(x.lid && y.lid === x.lid) return Object.assign({}, y, { desc:descSpeculare(mod.desc), eur:mod.eur, d:mod.d, lato:opposto(mod.lato), mod:{ by, t } });
     return y;
   });
 }
@@ -136,12 +142,12 @@ function ricollegaVoci(items, id, mod, altro, by, t, id2){
     if(!altro) return items.filter(y => !(y.lid === x.lid && y.id !== id)).map(y => y.id === id ? Object.assign({}, y, campi, { lato:mod.lato, altro:"", lid:"" }) : y);
     return items.map(y => {
       if(y.id === id) return Object.assign({}, y, campi, { lato:mod.lato, altro });
-      if(y.lid === x.lid) return Object.assign({}, y, campi, { lato:opposto(mod.lato), a:altro });
+      if(y.lid === x.lid) return Object.assign({}, y, campi, { desc:descSpeculare(mod.desc), lato:opposto(mod.lato), a:altro });
       return y;
     });
   }
   if(!altro) return aggiornaVoci(items, id, mod, by, t);
-  const specchio = { id:id2, st:x.st, a:altro, lato:opposto(mod.lato), altro:x.a, lid:id, d:mod.d, desc:mod.desc, eur:mod.eur, by, t, del:false };
+  const specchio = { id:id2, st:x.st, a:altro, lato:opposto(mod.lato), altro:x.a, lid:id, d:mod.d, desc:descSpeculare(mod.desc), eur:mod.eur, by, t, del:false };
   return items.map(y => y.id === id ? Object.assign({}, y, campi, { lato:mod.lato, altro, lid:id }) : y).concat([specchio]);
 }
 function segnaCancellata(items, id, flag, by, t){
@@ -246,6 +252,18 @@ function pianoImport(righe, persone, esterni, esistenti, st, opz){
   });
   r.nuoviEsterni = Object.keys(extra).map(k => ({ k, nome:extra[k] }));
   return r;
+}
+// una volta sola: nelle coppie già salvate con la stessa descrizione su entrambi i lati, la voce speculare diventa Acquisto/Vendita
+function correggiSpeculari(items){
+  const per = {}; items.forEach(x => { if(x.lid) (per[x.lid] = per[x.lid] || []).push(x); });
+  let n = 0;
+  const out = items.map(x => {
+    if(!x.lid || x.id === x.lid) return x;
+    const orig = (per[x.lid] || []).find(y => y.id === x.lid);
+    if(orig && orig.desc === x.desc && descSpeculare(x.desc) !== x.desc){ n++; return Object.assign({}, x, { desc:descSpeculare(x.desc) }); }
+    return x;
+  });
+  return { items:out, n };
 }
 // ==PURE-END==
 
@@ -612,6 +630,15 @@ async function impEsegui(){
   }catch(e){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non importato: controlla la connessione e riprova.</div>'; }
   $("cvImpGo").disabled = false;
 }
+async function cCorreggiSpeculari(){
+  const out = $("cvFixOut"), r = correggiSpeculari(cVoci);
+  if(!r.n){ out.textContent = "Niente da correggere."; return; }
+  out.textContent = "Correggo…";
+  try{
+    await cScrivi(c => correggiSpeculari(c).items, [{ t:new Date().toISOString(), by:nomeOp() || "?", az:"modifica", a:"", chi:"Correzione", txt:"Corrette " + r.n + " descrizioni Acquisto/Vendita nelle voci collegate" }]);
+    out.textContent = "Fatto: " + r.n + " voci corrette.";
+  }catch(e){ out.textContent = "Non riuscito: controlla la connessione e riprova."; }
+}
 async function cCopiaSaldi(){
   aggiornaIscrizioni();
   const righe = tuttiConti().map(p => { const c = contoDi(p); return { nome:nomeCompleto(p), dare:c.dare, avere:c.avere, tot:c.tot }; });
@@ -674,9 +701,11 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic, collegamento modificabile</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic (importo e Acquisto/Vendita corretti)</div>'
+    + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
+    + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
-    + '<div id="cvImp" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
+    + '<div id="cvImpBox" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
     + '<div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Scegli il file delle schede (colonne Atleta;Descrizione;Lato;Importo;Collega) oppure incolla il testo qui sotto. Prima di scrivere ti mostro un riepilogo.</div>'
     + '<input id="cvImpFile" type="file" accept=".csv,.txt,text/csv,text/plain" style="margin-bottom:8px; max-width:100%;">'
     + '<textarea id="cvImpTxt" rows="4" placeholder="…oppure incolla qui" style="' + campo + ' margin-bottom:8px;"></textarea>'
@@ -733,7 +762,8 @@ function creaUI(){
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
-  $("cvImpBtn").addEventListener("click", () => { const b = $("cvImp"); b.style.display = b.style.display === "none" ? "" : "none"; });
+  $("cvFixBtn").addEventListener("click", cCorreggiSpeculari);
+  $("cvImpBtn").addEventListener("click", () => { const b = $("cvImpBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
   $("cvImpFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { $("cvImpTxt").value = String(r.result || ""); impControlla(); }; r.readAsText(f, "utf-8"); });
   $("cvImpCheck").addEventListener("click", impControlla);
   $("cvImpMerc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
