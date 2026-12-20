@@ -125,6 +125,25 @@ function aggiornaVoci(items, id, mod, by, t){
     return y;
   });
 }
+// modifica con possibilità di aggiungere, cambiare o togliere il collegamento a un altro atleta.
+// La voce che si sta modificando resta dov'è; la voce speculare si crea, si sposta sul nuovo atleta o si toglie.
+function ricollegaVoci(items, id, mod, altro, by, t, id2){
+  const x = items.find(y => y.id === id); if(!x) return items;
+  altro = altro || "";
+  if((x.altro || "") === altro) return aggiornaVoci(items, id, mod, by, t);
+  const campi = { desc:mod.desc, eur:mod.eur, d:mod.d, mod:{ by, t } };
+  if(x.lid){
+    if(!altro) return items.filter(y => !(y.lid === x.lid && y.id !== id)).map(y => y.id === id ? Object.assign({}, y, campi, { lato:mod.lato, altro:"", lid:"" }) : y);
+    return items.map(y => {
+      if(y.id === id) return Object.assign({}, y, campi, { lato:mod.lato, altro });
+      if(y.lid === x.lid) return Object.assign({}, y, campi, { lato:opposto(mod.lato), a:altro });
+      return y;
+    });
+  }
+  if(!altro) return aggiornaVoci(items, id, mod, by, t);
+  const specchio = { id:id2, st:x.st, a:altro, lato:opposto(mod.lato), altro:x.a, lid:id, d:mod.d, desc:mod.desc, eur:mod.eur, by, t, del:false };
+  return items.map(y => y.id === id ? Object.assign({}, y, campi, { lato:mod.lato, altro, lid:id }) : y).concat([specchio]);
+}
 function segnaCancellata(items, id, flag, by, t){
   const x = items.find(y => y.id === id); if(!x) return items;
   return items.map(y => (y.id === id || (x.lid && y.lid === x.lid)) ? Object.assign({}, y, { del:flag, delBy:by, delT:t }) : y);
@@ -188,11 +207,22 @@ function leggiCsvSchede(testo){
   return righe.map(r => r.split(sep).map(c => c.trim())).filter(c => norm(c[0]) !== "atleta" && c.length >= 4);
 }
 function pianoImport(righe, persone, esterni, esistenti, st, opz){
-  const chiavi = persone.map(chiave), ord = t => normK(t).split(" ").sort().join(" ");
-  const trova = nome => { const k = normK(nome); if(chiavi.indexOf(k) >= 0) return k; const i = chiavi.findIndex(c => ord(c) === ord(nome)); return i >= 0 ? chiavi[i] : ""; };
-  const est = (esterni || []).map(e => normK(e.nome));
-  const merc = est.find(k => k.indexOf("MERCATINO") >= 0) || chiavi.find(k => k.indexOf("MERCATINO") >= 0) || "";
-  const r = { voci:[], nonTrovati:[], saltate:0, doppie:0, senzaLink:[], nuovoMerc:false, totali:{} };
+  const chiavi = persone.map(chiave), est = (esterni || []).map(e => normK(e.nome));
+  const noti = chiavi.concat(est), extra = {};   // extra: atleti del file che non ci sono nell'app, creati come esterni
+  const parole = t => normK(t).split(" "), ord = t => parole(t).sort().join(" ");
+  const trovaNoto = nome => {
+    const k = normK(nome); if(noti.indexOf(k) >= 0 || extra[k]) return k;
+    let i = noti.findIndex(c => ord(c) === ord(nome)); if(i >= 0) return noti[i];
+    // nome scritto in modo più corto o più lungo (es. «Tiri Maria» e «Tiri Maria Elena»): vale solo se c'è un unico candidato
+    const w = parole(nome), c = noti.filter(x => { const y = parole(x); return y[0] === w[0] && (w.every(p => y.indexOf(p) >= 0) || y.every(p => w.indexOf(p) >= 0)); });
+    return c.length === 1 ? c[0] : "";
+  };
+  const trova = nome => {
+    let k = trovaNoto(nome); if(k) return k;
+    if(opz && opz.creaEsterni){ k = normK(nome); extra[k] = cap(nome); return k; }
+    return "";
+  };
+  const r = { voci:[], nonTrovati:[], saltate:0, doppie:0, senzaLink:[], nuoviEsterni:[], totali:{} };
   const visti = (esistenti || []).filter(x => x.st === st && !x.del).slice();
   (righe || []).forEach(c => {
     const nome = c[0], desc = c[1], lato = norm(c[2]) === "avere" ? "avere" : "dare", eur = importo(c[3]), collega = c[4] || "";
@@ -202,18 +232,19 @@ function pianoImport(righe, persone, esterni, esistenti, st, opz){
     if(opz && opz.saltaAcconto && norm(desc) === "acconto gare"){ r.saltate++; return; }
     let altro = "";
     if(collega){
-      altro = trova(collega);
-      if(!altro && norm(collega).indexOf("mercatino") >= 0){
-        if(opz && opz.mercatino){ altro = merc || "MERCATINO ESTERNI"; if(!merc) r.nuovoMerc = true; }
-      } else if(!altro && r.senzaLink.indexOf(collega) < 0) r.senzaLink.push(collega);
+      const merc = norm(collega).indexOf("mercatino") >= 0;
+      if(merc && !(opz && opz.mercatino)) altro = "";
+      else if(merc){ altro = trovaNoto(collega); if(!altro){ altro = "MERCATINO ESTERNI"; extra[altro] = "Mercatino Esterni"; } }
+      else { altro = trova(collega); if(!altro && r.senzaLink.indexOf(collega) < 0) r.senzaLink.push(collega); }
     }
     if(visti.some(x => x.a === a && x.desc === desc && tondo(x.eur) === eur && x.lato === lato && (x.altro || "") === altro)){ r.doppie++; return; }
     visti.push({ a, desc, eur, lato, altro });
     r.voci.push({ a, altro, lato, desc, eur });
     const t = r.totali[a] = r.totali[a] || { dare:0, avere:0 };
     t[lato] = tondo(t[lato] + eur);
-    if(altro && chiavi.indexOf(altro) >= 0){ const t2 = r.totali[altro] = r.totali[altro] || { dare:0, avere:0 }; const l2 = opposto(lato); t2[l2] = tondo(t2[l2] + eur); }
+    if(altro && altro !== "MERCATINO ESTERNI"){ const t2 = r.totali[altro] = r.totali[altro] || { dare:0, avere:0 }; const l2 = opposto(lato); t2[l2] = tondo(t2[l2] + eur); }
   });
+  r.nuoviEsterni = Object.keys(extra).map(k => ({ k, nome:extra[k] }));
   return r;
 }
 // ==PURE-END==
@@ -450,7 +481,6 @@ function cDisegnaControlli(){
   $("cvSalva").textContent = cEditId ? "Salva modifica" : "Aggiungi";
   $("cvAnnulla").style.display = cEditId ? "" : "none";
   $("cvCest").textContent = cCestino ? "← Torna alla scheda" : "🗑 Voci cancellate";
-  $("cvLink").disabled = !!cEditId;
 }
 function cSvuotaForm(){
   cEditId = null; cLato = "dare";
@@ -495,8 +525,12 @@ async function cSalva(){
     const chi = nomeCompleto(atletaDa(cSel) || {});
     if(id){
       const vecchia = cVoci.find(y => y.id === id) || {};
-      await cScrivi(c => aggiornaVoci(c, id, { desc, eur:imp, d, lato:cLato }, by, t),
-        [{ t, by, az:"modifica", a:vecchia.a || cSel, a2:vecchia.altro || "", chi, txt:testoVoce({ lato:cLato, eur:imp, desc }), prima:vecchia.desc != null ? testoVoce(vecchia) : "" }]);
+      const nomeLink = k => { if(!k) return "nessuno"; const q = atletaDa(k); return q ? nomeCompleto(q) : k; };
+      const cambiaLink = (vecchia.altro || "") !== altro;
+      await cScrivi(c => ricollegaVoci(c, id, { desc, eur:imp, d, lato:cLato }, altro, by, t, nuovoId()),
+        [{ t, by, az:"modifica", a:vecchia.a || cSel, a2:altro || vecchia.altro || "", chi,
+           txt:testoVoce({ lato:cLato, eur:imp, desc }) + (cambiaLink ? " · collegata a " + nomeLink(altro) : ""),
+           prima:vecchia.desc != null ? testoVoce(vecchia) + (cambiaLink ? " · collegata a " + nomeLink(vecchia.altro) : "") : "" }]);
     } else {
       const nuove = creaVoci({ st, a:cSel, altro, d, desc, eur:imp, lato:cLato, by, t, id:nuovoId(), id2:nuovoId() });
       const altroP = altro ? atletaDa(altro) : null;
@@ -505,10 +539,12 @@ async function cSalva(){
     cSvuotaForm();
   }catch(e){ $("cvErr").textContent = "Non salvato: controlla la connessione e riprova."; }
 }
+function nomeLinkSafe(k){ const q = atletaDa(k); return q ? nomeCompleto(q) : k + " (non più in elenco)"; }
 function cModifica(id){
   const x = cVoci.find(y => y.id === id); if(!x) return;
   cEditId = id; cLato = x.lato;
   $("cvDesc").value = x.desc || ""; $("cvImp").value = String(x.eur).replace(".", ","); $("cvData").value = x.d || oggi(); $("cvLink").value = x.altro || "";
+  if(($("cvLink").value || "") !== (x.altro || "")){ const o = document.createElement("option"); o.value = x.altro; o.textContent = nomeLinkSafe(x.altro); $("cvLink").appendChild(o); $("cvLink").value = x.altro; }
   cDisegnaControlli();
   $("cvForm").scrollIntoView({ behavior:"smooth", block:"center" });
 }
@@ -539,7 +575,7 @@ async function cRimuoviEsterno(){
 }
 function impLeggi(){
   const righe = leggiCsvSchede($("cvImpTxt").value);
-  return { righe, piano: pianoImport(righe, atleti(), cEsterni, cVoci, ponte().stagione(), { mercatino:$("cvImpMerc").checked, saltaAcconto:$("cvImpAcc").checked }) };
+  return { righe, piano: pianoImport(righe, atleti(), cEsterni, cVoci, ponte().stagione(), { mercatino:$("cvImpMerc").checked, saltaAcconto:$("cvImpAcc").checked, creaEsterni:$("cvImpEst").checked }) };
 }
 function impControlla(){
   const out = $("cvImpOut"), go = $("cvImpGo");
@@ -554,9 +590,9 @@ function impControlla(){
     + (tot ? '<div style="font-size:12px; color:var(--ink-soft); margin-bottom:4px;">Totale delle voci importate per atleta (dare − avere), senza pranzi e gare automatici:</div>' + tot : '')
     + (piano.saltate ? '<div style="font-size:12.5px; margin-top:6px;">Saltate ' + piano.saltate + ' righe «Acconto gare».</div>' : '')
     + (piano.doppie ? '<div style="font-size:12.5px; margin-top:6px;">' + piano.doppie + ' righe sono già presenti e non si ripetono.</div>' : '')
-    + (piano.nuovoMerc ? '<div style="font-size:12.5px; margin-top:6px;">Verrà creato l\'esterno «Mercatino Esterni».</div>' : '')
+    + (piano.nuoviEsterni.length ? '<div style="font-size:12.5px; margin-top:6px;">Verranno creati come conti separati (non atleti dell\'app): ' + esc(piano.nuoviEsterni.map(e => e.nome).join(", ")) + '.</div>' : '')
     + (piano.senzaLink.length ? '<div style="font-size:12.5px; margin-top:6px; color:#B42318;">Collegamento non trovato (le voci restano senza collegamento): ' + esc(piano.senzaLink.join(", ")) + '</div>' : '')
-    + (piano.nonTrovati.length ? '<div style="font-size:12.5px; margin-top:6px; color:#B42318; font-weight:700;">Atleti non trovati in questa stagione, non importati: ' + esc(piano.nonTrovati.join(", ")) + '</div>' : '');
+    + (piano.nonTrovati.length ? '<div style="font-size:12.5px; margin-top:6px; color:#B42318; font-weight:700;">Atleti non trovati nell\'app, non importati: ' + esc(piano.nonTrovati.join(", ")) + '. Se sono atleti di questa stagione controlla come sono scritti nella rubrica; altrimenti spunta «crealo come conto separato».</div>' : '');
   go.style.display = piano.voci.length ? "" : "none";
 }
 async function impEsegui(){
@@ -565,7 +601,7 @@ async function impEsegui(){
   const by = nomeOp() || "?", t = new Date().toISOString(), st = ponte().stagione(), d = oggi();
   $("cvImpGo").disabled = true;
   try{
-    if(piano.nuovoMerc) await cScriviEsterni(c => c.some(e => normK(e.nome) === "MERCATINO ESTERNI") ? c : c.concat([{ nome:"Mercatino Esterni" }]), []);
+    if(piano.nuoviEsterni.length) await cScriviEsterni(c => c.concat(piano.nuoviEsterni.filter(n => !c.some(e => normK(e.nome) === n.k)).map(n => ({ nome:n.nome }))), []);
     const nuove = [];
     piano.voci.forEach(v => creaVoci({ st, a:v.a, altro:v.altro, d, desc:v.desc, eur:v.eur, lato:v.lato, by, t, id:nuovoId(), id2:nuovoId() }).forEach(x => nuove.push(x)));
     await cScrivi(c => c.concat(nuove), [{ t, by, az:"nuova", a:"", chi:"Importazione", txt:"Importate " + piano.voci.length + " voci da file" }]);
@@ -642,6 +678,7 @@ function creaUI(){
     + '<input id="cvImpFile" type="file" accept=".csv,.txt,text/csv,text/plain" style="margin-bottom:8px; max-width:100%;">'
     + '<textarea id="cvImpTxt" rows="4" placeholder="…oppure incolla qui" style="' + campo + ' margin-bottom:8px;"></textarea>'
     + '<label style="display:flex; gap:8px; align-items:flex-start; font-size:13px; margin-bottom:6px;"><input id="cvImpMerc" type="checkbox" checked> <span>Collega le voci «Mercatino» al conto Mercatino Esterni</span></label>'
+    + '<label style="display:flex; gap:8px; align-items:flex-start; font-size:13px; margin-bottom:6px;"><input id="cvImpEst" type="checkbox"> <span>Se un atleta del file non c\'è nell\'app, crealo come conto separato (visibile solo qui)</span></label>'
     + '<label style="display:flex; gap:8px; align-items:flex-start; font-size:13px; margin-bottom:8px;"><input id="cvImpAcc" type="checkbox" checked> <span>Salta le righe «Acconto gare» (sono già nell\'app)</span></label>'
     + '<button id="cvImpCheck" class="bk-btn sec" style="margin:0 0 6px;">Controlla</button>'
     + '<div id="cvImpOut"></div>'
@@ -698,6 +735,7 @@ function creaUI(){
   $("cvImpCheck").addEventListener("click", impControlla);
   $("cvImpMerc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpAcc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
+  $("cvImpEst").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpGo").addEventListener("click", impEsegui);
   $("cvLogBtn").addEventListener("click", () => cApriLog("lista", ""));
   $("cvLogSch").addEventListener("click", () => cApriLog("scheda", cSel));
