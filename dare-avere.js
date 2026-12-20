@@ -22,6 +22,7 @@ const FIREBASE_CONFIG = {
 const app = getApps().length ? getApp() : initializeApp(FIREBASE_CONFIG);
 const db = getFirestore(app);
 const REF = doc(db, "pranzi", "dare-avere");      // voci del club
+const REF_S = doc(db, "pranzi", "affitto-sci");   // sci a noleggio e a chi sono assegnati
 const REF_C = doc(db, "pranzi", "conti-atleti");  // voci manuali dei conti atleti (tutte le stagioni)
 // i due documenti sono separati dai dati dell'app: non entrano nei backup né nella mail della domenica
 
@@ -265,6 +266,29 @@ function correggiSpeculari(items){
   });
   return { items:out, n };
 }
+// ----- affitto sci: elenco degli sci da noleggiare, assegnati o liberi -----
+const confrontaNomi = (a, b) => String(a).localeCompare(String(b), "it", { numeric:true, sensitivity:"base" });
+const dataBreve = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || "")); return m ? m[3] + "/" + m[2] : ""; };
+function nomiSciDaTesto(testo){ return String(testo || "").split(/\r?\n|;/).map(r => r.replace(/\s+/g, " ").trim()).filter(Boolean); }
+function righeSci(items, filtro, cerca, nomeDi){
+  const q = normK(cerca || "");
+  return (items || []).filter(x => (filtro === "liberi" ? !x.a : filtro === "noleggiati" ? !!x.a : true)
+    && (!q || normK(x.nome + " " + (x.note || "") + " " + (x.a && nomeDi ? nomeDi(x.a) : "")).indexOf(q) >= 0))
+    .slice().sort((p, r) => confrontaNomi(p.nome, r.nome));
+}
+function contaSci(items){ const tot = (items || []).length, n = (items || []).filter(x => x.a).length; return { tot, noleggiati:n, liberi:tot - n }; }
+function assegnaSci(items, id, a, dal, by, t){
+  return (items || []).map(x => {
+    if(x.id !== id) return x;
+    const storia = (x.storia || []).concat(x.a ? [{ a:x.a, dal:x.dal || "", al:String(t).slice(0, 10) }] : []).slice(-30);
+    return Object.assign({}, x, { a, dal:dal || String(t).slice(0, 10), storia, mod:{ by, t } });
+  });
+}
+function restituisciSci(items, id, by, t){
+  return (items || []).map(x => x.id !== id ? x : Object.assign({}, x, { a:"", dal:"", storia:(x.storia || []).concat(x.a ? [{ a:x.a, dal:x.dal || "", al:String(t).slice(0, 10) }] : []).slice(-30), mod:{ by, t } }));
+}
+function modificaSci(items, id, nome, note, by, t){ return (items || []).map(x => x.id !== id ? x : Object.assign({}, x, { nome, note, mod:{ by, t } })); }
+function eliminaSci(items, id){ return (items || []).filter(x => x.id !== id); }
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -277,6 +301,7 @@ const ponte = () => window.pranziApp || null;
 // stato Generale
 let items = [], unsub = null, tipoForm = "dare", editId = null, vista = "persone", filtro = "tutti", cerca = "", cestino = false, aperti = new Set(), delPending = null, delTimer = null;
 // stato Atleti
+let sItems = [], sFiltro = "tutti", sCerca = "", sAssegnaId = null, sScelta = "", sData = "", sEditId = null, sDelId = null, sDelTimer = null, unsubS = null;
 let impPiano = null, cLog = [], cVista = "lista", cLogFiltro = "", cLogDa = "lista", cVoci = [], cEsterni = [], unsubC = null, cSel = null, cCerca = "", cCestino = false, cEditId = null, cLato = "dare", cDelPending = null, cDelTimer = null;
 // pagina
 let aperta = false, sezione = "atleti";
@@ -291,6 +316,12 @@ async function cScrivi(fn, ev){
   await runTransaction(db, async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []), log: aggiungiLog(dati.log, ev) }));
+  });
+}
+async function sScrivi(fn){
+  await runTransaction(db, async tx => {
+    const s = await tx.get(REF_S), dati = s.exists() ? s.data() : {};
+    tx.set(REF_S, Object.assign({}, dati, { items: fn(dati.items || []) }));
   });
 }
 async function cScriviEsterni(fn, ev){
@@ -630,6 +661,74 @@ async function impEsegui(){
   }catch(e){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non importato: controlla la connessione e riprova.</div>'; }
   $("cvImpGo").disabled = false;
 }
+const SCI_ROSSO = "#D92D20";
+function sDisegna(){
+  if(!$("sLista")) return;
+  const n = contaSci(sItems), nomeDi = k => { const p = atletaDa(k); return p ? nomeCompleto(p) : k; };
+  $("sRiepilogo").innerHTML = '<span style="color:' + SCI_ROSSO + ';">●</span> <b>' + n.noleggiati + '</b> noleggiati · <b>' + n.liberi + '</b> ancora liberi · ' + n.tot + ' in tutto';
+  $("sFTutti").className = chip(sFiltro === "tutti"); $("sFLiberi").className = chip(sFiltro === "liberi"); $("sFNol").className = chip(sFiltro === "noleggiati");
+  const righe = righeSci(sItems, sFiltro, sCerca, nomeDi);
+  const opz = '<option value="">Scegli l\'atleta…</option>' + tuttiConti().map(p => '<option value="' + esc(chiave(p)) + '"' + (chiave(p) === sScelta ? " selected" : "") + '>' + esc(nomeCompleto(p)) + '</option>').join("");
+  const btn = (att, id, testo, extra) => '<button data-' + att + '="' + esc(id) + '" style="border:1px solid var(--border); background:#fff; border-radius:999px; padding:6px 11px; font-size:12.5px; font-weight:700; color:var(--blue-dark);' + (extra || "") + '">' + testo + '</button>';
+  $("sLista").innerHTML = righe.length ? righe.map(x => {
+    const nol = !!x.a;
+    let h = '<div style="padding:10px 12px; border-top:1px solid var(--border);">'
+      + '<div style="display:flex; align-items:center; gap:10px;">'
+      + '<span style="flex:none; width:14px; height:14px; border-radius:50%; ' + (nol ? 'background:' + SCI_ROSSO + ';' : 'border:2px solid #CBD5E1;') + '"></span>'
+      + '<div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:15px; word-break:break-word;">' + esc(x.nome) + '</div>'
+      + '<div style="font-size:12.5px; color:' + (nol ? SCI_ROSSO : 'var(--ink-soft)') + '; word-break:break-word;">' + (nol ? 'Noleggiato a ' + esc(nomeDi(x.a)) + (x.dal ? ' · dal ' + esc(dataBreve(x.dal)) : '') : 'Libero') + (x.note ? ' · ' + esc(x.note) : '') + '</div></div></div>'
+      + '<div style="display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 0 24px;">'
+      + btn("s-ass", x.id, nol ? "Cambia atleta" : "Assegna")
+      + (nol ? btn("s-rit", x.id, "↩ Rientrato") : "")
+      + btn("s-mod", x.id, "✏️")
+      + btn("s-del", x.id, sDelId === x.id ? "Sicuro? Tocca ancora" : "🗑", sDelId === x.id ? " color:#B42318; border-color:#B42318;" : "")
+      + '</div>';
+    if(sAssegnaId === x.id) h += '<div style="margin:10px 0 2px 24px; background:#F8FAFF; border:1px solid var(--border); border-radius:12px; padding:10px;">'
+      + '<select id="sSelAtl" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-bottom:8px;">' + opz + '</select>'
+      + '<input id="sSelData" type="date" value="' + esc(sData || oggi()) + '" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-bottom:8px;">'
+      + '<div style="display:flex; gap:8px;"><button data-s-ok="' + esc(x.id) + '" class="bk-btn" style="margin:0; flex:1;">Conferma</button><button data-s-no="1" class="bk-btn sec" style="margin:0; flex:1;">Annulla</button></div></div>';
+    if(sEditId === x.id) h += '<div style="margin:10px 0 2px 24px; background:#F8FAFF; border:1px solid var(--border); border-radius:12px; padding:10px;">'
+      + '<input id="sEdNome" value="' + esc(x.nome) + '" placeholder="Sci (es. Volkl 136)" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-bottom:8px;">'
+      + '<input id="sEdNote" value="' + esc(x.note || "") + '" placeholder="Note (facoltativo)" style="width:100%; padding:10px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-bottom:8px;">'
+      + '<div style="display:flex; gap:8px;"><button data-s-save="' + esc(x.id) + '" class="bk-btn" style="margin:0; flex:1;">Salva</button><button data-s-no="1" class="bk-btn sec" style="margin:0; flex:1;">Annulla</button></div></div>';
+    return h + '</div>';
+  }).join("") : '<div style="padding:14px; font-size:13px; color:var(--ink-soft);">' + (sItems.length ? "Nessuno sci corrisponde." : "Ancora nessuno sci: aggiungili qui sopra.") + '</div>';
+}
+async function sAggiungi(){
+  const nomi = nomiSciDaTesto($("sNuovi").value), err = $("sErr");
+  if(!nomi.length){ err.textContent = "Scrivi almeno uno sci."; return; }
+  err.textContent = "";
+  const by = nomeOp() || "?", t = new Date().toISOString();
+  const nuovi = nomi.map(nome => ({ id:nuovoId(), nome, note:"", a:"", dal:"", by, t }));
+  try{ await sScrivi(c => c.concat(nuovi)); $("sNuovi").value = ""; err.textContent = nuovi.length === 1 ? "Aggiunto 1 sci." : "Aggiunti " + nuovi.length + " sci."; }
+  catch(e){ err.textContent = "Non salvato: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; }
+}
+async function sAzione(fn, msg){
+  try{ await sScrivi(fn); }catch(e){ $("sErr").textContent = msg || "Non riuscito: controlla la connessione."; }
+}
+function sClick(e){
+  const g = a => e.target.closest("[data-" + a + "]"), by = nomeOp() || "?", t = new Date().toISOString();
+  let b;
+  if((b = g("s-ass"))){ sEditId = null; sAssegnaId = sAssegnaId === b.dataset.sAss ? null : b.dataset.sAss; const x = sItems.find(y => y.id === sAssegnaId); sScelta = x ? x.a || "" : ""; sData = oggi(); sDisegna(); return; }
+  if((b = g("s-no"))){ sAssegnaId = null; sEditId = null; sDisegna(); return; }
+  if((b = g("s-ok"))){
+    if(!sScelta){ $("sErr").textContent = "Scegli a chi assegnare lo sci."; return; }
+    $("sErr").textContent = ""; const id = b.dataset.sOk, a = sScelta, d = sData || oggi(); sAssegnaId = null;
+    sAzione(c => assegnaSci(c, id, a, d, by, t)); return;
+  }
+  if((b = g("s-rit"))){ sAzione(c => restituisciSci(c, b.dataset.sRit, by, t)); return; }
+  if((b = g("s-mod"))){ sAssegnaId = null; sEditId = sEditId === b.dataset.sMod ? null : b.dataset.sMod; sDisegna(); return; }
+  if((b = g("s-save"))){
+    const nome = $("sEdNome").value.replace(/\s+/g, " ").trim(), note = $("sEdNote").value.trim(), id = b.dataset.sSave;
+    if(!nome){ $("sErr").textContent = "Il nome dello sci non può essere vuoto."; return; }
+    $("sErr").textContent = ""; sEditId = null; sAzione(c => modificaSci(c, id, nome, note, by, t)); return;
+  }
+  if((b = g("s-del"))){
+    const id = b.dataset.sDel;
+    if(sDelId === id){ clearTimeout(sDelTimer); sDelId = null; sAzione(c => eliminaSci(c, id)); }
+    else { sDelId = id; sDisegna(); clearTimeout(sDelTimer); sDelTimer = setTimeout(() => { sDelId = null; sDisegna(); }, 3500); }
+  }
+}
 async function cCorreggiSpeculari(){
   const out = $("cvFixOut"), r = correggiSpeculari(cVoci);
   if(!r.n){ out.textContent = "Niente da correggere."; return; }
@@ -649,10 +748,12 @@ async function cCopiaSaldi(){
 // =============== APERTURA / CHIUSURA ===============
 function puoVedere(){ return nomeAmmesso(nomeOp(), AMMESSI); }
 function codiceOk(){ if(!CODICE) return true; try{ return localStorage.getItem("dare_ok") === CODICE; }catch(e){ return false; } }
-function mostraSezione(){
-  sezione = "atleti";
-  $("daAtleti").style.display = "";
-  cVai(cSel ? "scheda" : "lista");
+function mostraSezione(sez){
+  sezione = sez || "atleti";
+  $("daAtleti").style.display = sezione === "atleti" ? "" : "none";
+  $("daSci").style.display = sezione === "sci" ? "" : "none";
+  $("daTabAt").className = chip(sezione === "atleti"); $("daTabSci").className = chip(sezione === "sci");
+  if(sezione === "atleti") cVai(cSel ? "scheda" : "lista"); else sDisegna();
   $("daOverlay").scrollTop = 0;
 }
 function avvia(){
@@ -660,7 +761,10 @@ function avvia(){
   if(unsubC) unsubC();
   unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cLog = s.exists() ? (s.data().log || []) : []; cRidisegna(); },
     () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
-  mostraSezione();
+  if(unsubS) unsubS();
+  unsubS = onSnapshot(REF_S, s => { sItems = s.exists() ? (s.data().items || []) : []; if(aperta && sezione === "sci") sDisegna(); },
+    () => { if($("sErr")) $("sErr").textContent = "Non riesco a leggere gli sci: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere il documento pranzi/affitto-sci."; });
+  mostraSezione("atleti");
 }
 function apri(){
   if(!puoVedere()) return;
@@ -671,6 +775,8 @@ function apri(){
 function chiudi(){
   aperta = false; $("daOverlay").style.display = "none";
   if(unsubC){ unsubC(); unsubC = null; }
+  if(unsubS){ unsubS(); unsubS = null; }
+  sItems = []; sAssegnaId = null; sEditId = null;
   items = []; cVoci = []; cEsterni = []; cLog = []; cSel = null; sezione = "atleti";
 }
 
@@ -690,6 +796,20 @@ function creaUI(){
     + '<button id="daGateOk" class="bk-btn">Entra</button></div>'
     + '<div id="daBody" style="margin:14px 16px 0;">'
 
+    + '<div style="display:flex; gap:8px; margin-bottom:12px;"><button id="daTabAt" class="sr-chip on">👥 Atleti</button><button id="daTabSci" class="sr-chip">⛷ Affitto sci</button></div>'
+    // ---- sezione Affitto sci ----
+    + '<div id="daSci" style="display:none;">'
+    + '<div id="sRiepilogo" style="font-size:14px; margin-bottom:10px;"></div>'
+    + '<div style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-bottom:12px;">'
+    + '<div style="font-weight:800; margin-bottom:6px;">Aggiungi sci</div>'
+    + '<textarea id="sNuovi" rows="3" placeholder="Uno per riga, per esempio:\nVolkl 136\nVolkl 142\nDynastar 150" style="' + campo + '"></textarea>'
+    + '<button id="sAggiungi" class="bk-btn" style="margin-top:8px;">Aggiungi all\'elenco</button>'
+    + '<div id="sErr" style="font-size:13px; color:#B42318; min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<div class="sr-chips" style="margin-bottom:8px;"><button id="sFTutti" class="sr-chip on">Tutti</button><button id="sFLiberi" class="sr-chip">Liberi</button><button id="sFNol" class="sr-chip">🔴 Noleggiati</button></div>'
+    + '<input id="sCerca" placeholder="Cerca uno sci o un atleta…" style="' + campo + ' margin-bottom:10px;">'
+    + '<div id="sLista" style="background:#fff; border:1px solid var(--border); border-radius:12px; overflow:hidden;"></div>'
+    + '<div style="font-size:12px; color:var(--ink-soft); line-height:1.5; margin-top:10px;">Il pallino rosso indica lo sci già noleggiato; senza pallino è libero. «Assegna» lo collega a un atleta, «Rientrato» lo rende di nuovo libero.</div>'
+    + '</div>'
     // ---- sezione Atleti ----
     + '<div id="daAtleti">'
     + '<div id="cvLista"><div id="cvSum"></div>'
@@ -782,6 +902,15 @@ function creaUI(){
   $("cvIndietro").addEventListener("click", () => cVai("lista"));
   $("cvLatoD").addEventListener("click", () => { cLato = "dare"; cDisegnaControlli(); });
   $("cvLatoA").addEventListener("click", () => { cLato = "avere"; cDisegnaControlli(); });
+  $("daTabAt").addEventListener("click", () => mostraSezione("atleti"));
+  $("daTabSci").addEventListener("click", () => mostraSezione("sci"));
+  $("sAggiungi").addEventListener("click", sAggiungi);
+  $("sFTutti").addEventListener("click", () => { sFiltro = "tutti"; sDisegna(); });
+  $("sFLiberi").addEventListener("click", () => { sFiltro = "liberi"; sDisegna(); });
+  $("sFNol").addEventListener("click", () => { sFiltro = "noleggiati"; sDisegna(); });
+  $("sCerca").addEventListener("input", e => { sCerca = e.target.value; sDisegna(); });
+  $("sLista").addEventListener("click", sClick);
+  $("sLista").addEventListener("change", e => { if(e.target.id === "sSelAtl") sScelta = e.target.value; if(e.target.id === "sSelData") sData = e.target.value; });
   $("cvSalva").addEventListener("click", cSalva);
   $("cvAnnulla").addEventListener("click", cSvuotaForm);
   $("cvCest").addEventListener("click", () => { cCestino = !cCestino; cDisegnaControlli(); cDisegnaScheda(); });
