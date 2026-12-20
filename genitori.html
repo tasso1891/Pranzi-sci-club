@@ -620,6 +620,7 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
     var periodo = (m === 12 && g >= 23) || (m === 1 && g <= 6);
     var forza = /[?&]natale=1/.test(location.search);
     if(!periodo && !forza) return;
+    var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'><g opacity='.55'><polygon points='45,22 70,62 20,62' fill='#2F9E5B'/><polygon points='45,42 76,86 14,86' fill='#2F9E5B'/><rect x='41' y='86' width='8' height='10' fill='#8B5A2B'/><circle cx='45' cy='20' r='4' fill='#F2B705'/><g stroke='#7FA8E8' stroke-width='2.5' stroke-linecap='round' fill='none'><path d='M160 30v34M143 47h34M148 35l24 24M172 35l-24 24'/></g><polygon points='170,128 175,142 190,142 178,151 183,166 170,157 157,166 162,151 150,142 165,142' fill='#F2B705'/><rect x='38' y='150' width='36' height='28' rx='3' fill='#D6283C'/><rect x='53' y='150' width='6' height='28' fill='#F6D77A'/><rect x='38' y='161' width='36' height='6' fill='#F6D77A'/><path d='M56 150c-8-12-18-4-8 0M56 150c8-12 18-4 8 0' stroke='#F6D77A' stroke-width='3' fill='none'/><g fill='#fff' stroke='#B8C9EE' stroke-width='1'><circle cx='110' cy='110' r='4'/><circle cx='105' cy='190' r='3'/><circle cx='205' cy='80' r='3'/><circle cx='120' cy='20' r='3'/><circle cx='10' cy='120' r='3'/></g></g></svg>");
     var css = document.createElement("style");
     css.textContent =
       ".top{ background:#C8102E !important; position:relative; overflow:hidden; }"
@@ -631,7 +632,8 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
      +"#natNeve i{ position:absolute; top:-24px; color:#fff; text-shadow:0 0 3px rgba(60,90,160,.55); font-style:normal; animation:natCade linear infinite; }"
      +"@keyframes natCade{ to{ transform:translateY(112vh) translateX(var(--dx)); } }"
      +"@media(prefers-reduced-motion:reduce){ #natNeve{ display:none; } }"
-     +".card{ border-top:3px solid #B3202F; }";
+     +".card{ border-top:3px solid #B3202F; }"
+     +"body{ background-image:url(\""+ BG +"\"); background-size:220px 220px; }";
     document.head.appendChild(css);
     var testi = { it:"🎅 Buone feste da tutto lo Sci Club Limone! 🎁", en:"🎅 Happy holidays from everyone at Sci Club Limone! 🎁", fr:"🎅 Joyeuses fêtes de la part de tout le Sci Club Limone ! 🎁", de:"🎅 Frohe Festtage vom ganzen Sci Club Limone! 🎁" };
     var ban = document.createElement("div"); ban.id = "natBan";
