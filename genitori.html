@@ -612,5 +612,44 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
   }
 }
 </script>
+<script>
+/* Tema natalizio: dal 23 dicembre al 6 gennaio (data italiana). Per vederlo in anteprima: aggiungi &natale=1 al link. */
+(function(){
+  try{
+    var p = new Date().toLocaleDateString("en-CA", { timeZone:"Europe/Rome" }).split("-"), m = +p[1], g = +p[2];
+    var periodo = (m === 12 && g >= 23) || (m === 1 && g <= 6);
+    var forza = /[?&]natale=1/.test(location.search);
+    if(!periodo && !forza) return;
+    var css = document.createElement("style");
+    css.textContent =
+      ".top{ background:#C8102E !important; position:relative; overflow:hidden; }"
+     +".top::after{ content:''; position:absolute; left:0; right:0; bottom:0; height:6px; background:repeating-linear-gradient(90deg,#F2B705 0 14px,#E5484D 14px 28px,#fff 28px 42px,#2FA564 42px 56px); opacity:.95; }"
+     +".top h1::after{ content:' 🎄'; }"
+     +"#natBan{ margin:12px 16px 0; max-width:528px; padding:12px 14px; border-radius:14px; background:#FFF8E6; border:1.5px solid #E7C873; color:#7A1020; font-weight:800; font-size:15px; text-align:center; }"
+     +"@media(min-width:592px){ #natBan{ margin-left:auto; margin-right:auto; } }"
+     +"#natNeve{ position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:5; }"
+     +"#natNeve i{ position:absolute; top:-24px; color:#fff; text-shadow:0 0 3px rgba(60,90,160,.55); font-style:normal; animation:natCade linear infinite; }"
+     +"@keyframes natCade{ to{ transform:translateY(112vh) translateX(var(--dx)); } }"
+     +"@media(prefers-reduced-motion:reduce){ #natNeve{ display:none; } }"
+     +".card{ border-top:3px solid #B3202F; }";
+    document.head.appendChild(css);
+    var testi = { it:"🎅 Buone feste da tutto lo Sci Club Limone! 🎁", en:"🎅 Happy holidays from everyone at Sci Club Limone! 🎁", fr:"🎅 Joyeuses fêtes de la part de tout le Sci Club Limone ! 🎁", de:"🎅 Frohe Festtage vom ganzen Sci Club Limone! 🎁" };
+    var ban = document.createElement("div"); ban.id = "natBan";
+    function testo(){ var l = document.documentElement.lang; ban.textContent = testi[l] || testi.it; }
+    testo(); new MutationObserver(testo).observe(document.documentElement, { attributes:true, attributeFilter:["lang"] });
+    var top = document.querySelector(".top"); if(top) top.insertAdjacentElement("afterend", ban); else document.body.prepend(ban);
+    var neve = document.createElement("div"); neve.id = "natNeve";
+    for(var i = 0; i < 26; i++){
+      var f = document.createElement("i");
+      f.textContent = i % 5 === 0 ? "❄" : "•";
+      f.style.left = (Math.random() * 100) + "%"; f.style.fontSize = (10 + Math.random() * 14) + "px";
+      f.style.animationDuration = (9 + Math.random() * 10) + "s"; f.style.animationDelay = (-Math.random() * 18) + "s";
+      f.style.setProperty("--dx", (Math.random() * 60 - 30) + "px"); f.style.opacity = .6 + Math.random() * .4;
+      neve.appendChild(f);
+    }
+    document.body.appendChild(neve);
+  }catch(e){}
+})();
+</script>
 </body>
 </html>
