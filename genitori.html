@@ -620,10 +620,10 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
     var periodo = (m === 12 && g >= 23) || (m === 1 && g <= 6);
     var forza = /[?&]natale=1/.test(location.search);
     if(!periodo && !forza) return;
-    var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'><g opacity='.55'><polygon points='45,22 70,62 20,62' fill='#2F9E5B'/><polygon points='45,42 76,86 14,86' fill='#2F9E5B'/><rect x='41' y='86' width='8' height='10' fill='#8B5A2B'/><circle cx='45' cy='20' r='4' fill='#F2B705'/><g stroke='#7FA8E8' stroke-width='2.5' stroke-linecap='round' fill='none'><path d='M160 30v34M143 47h34M148 35l24 24M172 35l-24 24'/></g><polygon points='170,128 175,142 190,142 178,151 183,166 170,157 157,166 162,151 150,142 165,142' fill='#F2B705'/><rect x='38' y='150' width='36' height='28' rx='3' fill='#D6283C'/><rect x='53' y='150' width='6' height='28' fill='#F6D77A'/><rect x='38' y='161' width='36' height='6' fill='#F6D77A'/><path d='M56 150c-8-12-18-4-8 0M56 150c8-12 18-4 8 0' stroke='#F6D77A' stroke-width='3' fill='none'/><g fill='#fff' stroke='#B8C9EE' stroke-width='1'><circle cx='110' cy='110' r='4'/><circle cx='105' cy='190' r='3'/><circle cx='205' cy='80' r='3'/><circle cx='120' cy='20' r='3'/><circle cx='10' cy='120' r='3'/></g></g></svg>");
+    var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='170' height='100' viewBox='0 0 170 100'><g opacity='.42'><g stroke='#fff' stroke-width='2' stroke-linecap='round' fill='none'><path d='M25 14v24M13 26h24M17 18l16 16M33 18l-16 16'/><path d='M130 60v18M121 69h18M124 63l12 12M136 63l-12 12'/></g><polygon points='85,14 99,38 71,38' fill='#7BE0A0'/><polygon points='85,28 103,54 67,54' fill='#7BE0A0'/><rect x='82' y='54' width='6' height='7' fill='#E8B87A'/><circle cx='85' cy='13' r='3' fill='#FFD84D'/><polygon points='150,10 153,18 162,18 155,23 158,32 150,27 142,32 145,23 138,18 147,18' fill='#FFD84D'/><rect x='30' y='66' width='26' height='20' rx='2' fill='#fff'/><rect x='40' y='66' width='6' height='20' fill='#FFD84D'/><rect x='30' y='74' width='26' height='5' fill='#FFD84D'/><circle cx='110' cy='20' r='2.5' fill='#fff'/><circle cx='60' cy='92' r='2.5' fill='#fff'/><circle cx='160' cy='88' r='2.5' fill='#fff'/><circle cx='8' cy='70' r='2.5' fill='#fff'/><circle cx='105' cy='84' r='2.5' fill='#fff'/></g></svg>");
     var css = document.createElement("style");
     css.textContent =
-      ".top{ background:#C8102E !important; position:relative; overflow:hidden; }"
+      ".top{ background:#C8102E url(\""+ BG +"\") !important; background-size:170px 100px !important; position:relative; overflow:hidden; }"
      +".top::after{ content:''; position:absolute; left:0; right:0; bottom:0; height:6px; background:repeating-linear-gradient(90deg,#F2B705 0 14px,#E5484D 14px 28px,#fff 28px 42px,#2FA564 42px 56px); opacity:.95; }"
      +".top h1::after{ content:' 🎄'; }"
      +"#natBan{ margin:12px 16px 0; max-width:528px; padding:12px 14px; border-radius:14px; background:#FFF8E6; border:1.5px solid #E7C873; color:#7A1020; font-weight:800; font-size:15px; text-align:center; }"
@@ -632,8 +632,7 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
      +"#natNeve i{ position:absolute; top:-24px; color:#fff; text-shadow:0 0 3px rgba(60,90,160,.55); font-style:normal; animation:natCade linear infinite; }"
      +"@keyframes natCade{ to{ transform:translateY(112vh) translateX(var(--dx)); } }"
      +"@media(prefers-reduced-motion:reduce){ #natNeve{ display:none; } }"
-     +".card{ border-top:3px solid #B3202F; }"
-     +"body{ background-image:url(\""+ BG +"\"); background-size:220px 220px; }";
+     +".card{ border-top:3px solid #B3202F; }";
     document.head.appendChild(css);
     var testi = { it:"🎅 Buone feste da tutto lo Sci Club Limone! 🎁", en:"🎅 Happy holidays from everyone at Sci Club Limone! 🎁", fr:"🎅 Joyeuses fêtes de la part de tout le Sci Club Limone ! 🎁", de:"🎅 Frohe Festtage vom ganzen Sci Club Limone! 🎁" };
     var ban = document.createElement("div"); ban.id = "natBan";
