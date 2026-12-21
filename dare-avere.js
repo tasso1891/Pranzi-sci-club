@@ -309,6 +309,26 @@ function addebitaSci(voci, ski, st, by, t, id){
 // sci rientrato (o tolto dall'elenco): l'addebito resta sul conto e non si muove più
 function chiudiAddebitoSci(voci, id){ return (voci || []).map(v => v.sci === id ? Object.assign({}, v, { sci:"", sciDa:id }) : v); }
 function eliminaSci(items, id){ return (items || []).filter(x => x.id !== id); }
+// ----- riporto dei saldi dalla stagione precedente: per ogni conto una voce «Riporto stagione …» nella stagione nuova -----
+function pianoRiporto(prec, voci, prezzo, nuovi, esterni, stPrec, stNuova, opz, idGen, oggiStr, by, t){
+  const o = opz || {}, iscr = iscrizioniPerAtleta(prec.gare, prec.start);
+  const persone = (prec.people || []).concat(esterniComePersone(esterni, prec.people || []));
+  const presenti = new Set((nuovi || []).map(chiave).concat((esterni || []).map(e => normK(e.nome))));
+  const r = { voci:[], esterniNuovi:[], righe:[], usciti:[], saltati:0, totDare:0, totAvere:0 };
+  persone.forEach(p => {
+    const k = chiave(p), tot = conto(p, voci, prezzo, stPrec, iscr[k] || []).tot;
+    if(Math.abs(tot) < 0.005) return;
+    const nome = ((p.cognome || "") + " " + (p.nome || "")).trim();
+    if((voci || []).some(v => v.st === stNuova && v.a === k && v.riporto === stPrec && !v.del)){ r.saltati++; return; }
+    const dentro = presenti.has(k);
+    if(!dentro){ r.usciti.push({ nome, tot }); if(!o.usciti) return; r.esterniNuovi.push({ k, nome:nome }); }
+    r.voci.push({ id:idGen(), st:stNuova, a:k, lato:tot > 0 ? "dare" : "avere", altro:"", lid:"", d:oggiStr, desc:"Riporto stagione " + (prec.label || ""), eur:tondo(Math.abs(tot)), by, t, del:false, riporto:stPrec });
+    r.righe.push({ nome, tot, uscito:!dentro });
+    if(tot > 0) r.totDare = tondo(r.totDare + tot); else r.totAvere = tondo(r.totAvere - tot);
+  });
+  r.righe.sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity:"base" }));
+  return r;
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -346,6 +366,12 @@ async function sScrivi(fn, ev, fnVoci){
     tx.set(REF_S, Object.assign({}, dati, { items: nuovi }));
     if(c){ const d = c.exists() ? c.data() : {};   // registro e addebiti sul conto dell'atleta, nella stessa operazione
       tx.set(REF_C, Object.assign({}, d, { items: fnVoci ? fnVoci(d.items || [], nuovi) : (d.items || []), log: aggiungiLog(d.log, ev) })); }
+  });
+}
+async function cScriviTutto(fnItems, fnEsterni, ev){
+  await runTransaction(db, async tx => {
+    const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
+    tx.set(REF_C, Object.assign({}, dati, { items: fnItems(dati.items || []), esterni: fnEsterni(dati.esterni || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
 async function cScriviEsterni(fn, ev){
@@ -562,7 +588,7 @@ function cSvuotaForm(){
   $("cvDesc").value = ""; $("cvImp").value = ""; $("cvData").value = oggi(); $("cvLink").value = ""; $("cvErr").textContent = "";
   cDisegnaControlli();
 }
-const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"], "sci+":["⛷", "Sci aggiunti"], "sci>":["🔴", "Sci assegnato"], "sci<":["⚪", "Sci rientrato"], "sci~":["⛷", "Sci modificato"], "sci-":["⛷", "Sci eliminato"] };
+const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"], "sci+":["⛷", "Sci aggiunti"], "sci>":["🔴", "Sci assegnato"], "sci<":["⚪", "Sci rientrato"], "sci~":["⛷", "Sci modificato"], "sci-":["⛷", "Sci eliminato"], riporto:["↪️", "Riporto saldi"] };
 function cDisegnaLog(){
   const lista = logCompleto(cLog, cVoci, cLogFiltro);
   const quando = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("it-IT", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }); };
@@ -684,6 +710,46 @@ async function impEsegui(){
     $("cvImpTxt").value = ""; $("cvImpGo").style.display = "none"; impPiano = null;
   }catch(e){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non importato: controlla la connessione e riprova.</div>'; }
   $("cvImpGo").disabled = false;
+}
+let ripPiano = null;
+function ripDati(){
+  const b = ponte();
+  if(!b || typeof b.stagioni !== "function" || typeof b.datiStagione !== "function") return { err:"Per questa funzione carica anche il nuovo index.html su GitHub, poi riapri l'app." };
+  const lista = b.stagioni(), i = lista.findIndex(x => x.id === b.stagione());
+  if(i < 0 || i !== lista.length - 1) return { err:"Apri la stagione attuale (l'ultima) e riprova: il riporto si fa sulla stagione nuova." };
+  if(i === 0) return { err:"C'è una sola stagione: non c'è niente da riportare." };
+  const prec = lista[i - 1], d = b.datiStagione(prec.id);
+  return { prec:Object.assign({ label:prec.label }, d), stPrec:prec.id, stNuova:b.stagione(), label:prec.label };
+}
+function ripCalcola(){
+  const out = $("cvRipOut"), go = $("cvRipGo"), dati = ripDati();
+  ripPiano = null; go.style.display = "none";
+  if(dati.err){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">' + esc(dati.err) + '</div>'; return; }
+  const b = ponte(), by = nomeOp() || "?", t = new Date().toISOString();
+  const p = pianoRiporto(dati.prec, cVoci, b.prezzo(), atleti(), cEsterni, dati.stPrec, dati.stNuova, { usciti:$("cvRipEst").checked }, nuovoId, oggi(), by, t);
+  p.label = dati.label; ripPiano = p;
+  let h = '<div style="font-size:13.5px; line-height:1.5; margin:8px 0;">Dalla stagione <b>' + esc(dati.label) + '</b>: <b>' + p.voci.length + '</b> conti da riportare · da incassare (Dare) <b>' + esc(eur(p.totDare)) + '</b> · da restituire (Avere) <b>' + esc(eur(p.totAvere)) + '</b>.'
+    + (p.saltati ? '<br>' + p.saltati + ' già riportati prima: li salto.' : '') + '</div>';
+  if(p.righe.length) h += '<div style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:10px; background:#fff;">' + p.righe.map(x =>
+    '<div style="display:flex; justify-content:space-between; gap:8px; padding:7px 10px; border-top:1px solid var(--border); font-size:13px;"><span>' + esc(x.nome) + (x.uscito ? ' <i style="color:var(--ink-soft);">(non più in elenco)</i>' : '') + '</span><b style="color:' + (x.tot > 0 ? '#B42318' : '#1E8E4E') + ';">' + (x.tot > 0 ? 'Dare ' : 'Avere ') + esc(eur(Math.abs(x.tot))) + '</b></div>').join("") + '</div>';
+  if(p.usciti.length && !$("cvRipEst").checked) h += '<div style="font-size:12.5px; color:#B7791F; margin-top:8px; line-height:1.45;"><b>Non riportati</b> (non sono nella stagione nuova): ' + p.usciti.map(x => esc(x.nome) + " " + esc(eur(x.tot))).join(", ") + '. Spunta la casella sopra per riportarli come conti separati.</div>';
+  out.innerHTML = h;
+  if(p.voci.length) go.style.display = "";
+  else if(!p.saltati) out.innerHTML += '<div style="font-size:13px; margin-top:6px;">Nessun saldo da riportare.</div>';
+}
+async function ripEsegui(){
+  const out = $("cvRipOut"), p = ripPiano; if(!p || !p.voci.length) return;
+  const by = nomeOp() || "?", t = new Date().toISOString();
+  $("cvRipGo").disabled = true;
+  try{
+    const nuoveV = p.voci;
+    await cScriviTutto(c => c.concat(nuoveV.filter(v => !c.some(x => x.st === v.st && x.a === v.a && x.riporto === v.riporto && !x.del))),
+      e => e.concat(p.esterniNuovi.filter(n => !e.some(x => normK(x.nome) === n.k)).map(n => ({ nome:n.nome }))),
+      [{ t, by, az:"riporto", a:"", chi:"Tutti gli atleti", txt:"Riporto saldi da " + p.label + ": " + p.voci.length + " conti · Dare " + eur(p.totDare) + " · Avere " + eur(p.totAvere) }]);
+    out.innerHTML = '<div style="color:#1E8E4E; font-weight:800; font-size:14px; margin-top:8px;">Fatto: riportati ' + p.voci.length + ' conti. Li trovi nella scheda di ogni atleta come «Riporto stagione ' + esc(p.label) + '».</div>';
+    $("cvRipGo").style.display = "none"; ripPiano = null;
+  }catch(e){ out.innerHTML = '<div style="color:#B42318; font-weight:700; font-size:13px;">Non riportato: controlla la connessione e riprova.</div>'; }
+  $("cvRipGo").disabled = false;
 }
 const SCI_ROSSO = "#D92D20";
 function nomeSci(k){ if(!k) return ""; const p = atletaDa(k); return p ? nomeCompleto(p) : k; }
@@ -856,7 +922,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 20 dic sera 2 (Affitto sci con addebito)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 21 dic (con Riporto saldi)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
@@ -870,6 +936,13 @@ function creaUI(){
     + '<button id="cvImpCheck" class="bk-btn sec" style="margin:0 0 6px;">Controlla</button>'
     + '<div id="cvImpOut"></div>'
     + '<button id="cvImpGo" class="bk-btn" style="display:none; margin-top:8px;">Importa ora</button></div>'
+    + '<button id="cvRipBtn" class="bk-btn sec">↪️ Riporta i saldi dalla stagione precedente</button>'
+    + '<div id="cvRipBox" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
+    + '<div style="font-size:13px; line-height:1.5; color:var(--ink-soft);">Per ogni atleta crea nella stagione nuova una voce «Riporto stagione …» con il saldo finale della stagione scorsa (Dare se ci deve dei soldi, Avere se ha un credito). Non cambia niente nella stagione vecchia.</div>'
+    + '<label style="display:flex; gap:8px; align-items:center; margin:10px 0; font-size:13.5px;"><input type="checkbox" id="cvRipEst" checked style="width:20px; height:20px;"> Riporta anche chi non è più nell\'elenco (come conto separato)</label>'
+    + '<button id="cvRipCheck" class="bk-btn sec" style="margin:0 0 6px;">Controlla</button>'
+    + '<div id="cvRipOut"></div>'
+    + '<button id="cvRipGo" class="bk-btn" style="display:none; margin-top:8px;">Riporta ora</button></div>'
     + '<div id="cvDiag"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvLogBtn" class="bk-btn sec" style="flex:1;">📜 Modifiche</button><button id="cvCopia" class="bk-btn sec" style="flex:1;">📋 Copia i saldi</button></div>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
@@ -925,6 +998,10 @@ function creaUI(){
   $("cvImpAcc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpEst").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpGo").addEventListener("click", impEsegui);
+  $("cvRipBtn").addEventListener("click", () => { const b = $("cvRipBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
+  $("cvRipCheck").addEventListener("click", ripCalcola);
+  $("cvRipEst").addEventListener("change", () => { if(ripPiano) ripCalcola(); });
+  $("cvRipGo").addEventListener("click", ripEsegui);
   $("cvLogBtn").addEventListener("click", () => cApriLog("lista", ""));
   $("cvLogSch").addEventListener("click", () => cApriLog("scheda", cSel));
   $("cvLogIndietro").addEventListener("click", () => cVai(cLogDa === "scheda" && cSel ? "scheda" : "lista"));

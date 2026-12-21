@@ -1899,8 +1899,8 @@ function trSoloNomiNumeri(testo){
   out.forEach(x=>{ if(tel(x) && unisci.length && !tel(unisci[unisci.length-1])) unisci[unisci.length-1] += " " + x; else unisci.push(x); });
   return unisci;
 }
-async function trLeggiScreenshot(file){
-  const msg = document.getElementById("trOcrMsg"), txt = document.getElementById("trIncollaTxt");
+async function trLeggiScreenshot(file, idMsg, idTxt){
+  const msg = document.getElementById(idMsg || "trOcrMsg"), txt = document.getElementById(idTxt || "trIncollaTxt");
   if(!file || !msg || !txt) return;
   try{
     msg.textContent = "Leggo lo screenshot… (può volerci un minuto la prima volta)";
@@ -2740,7 +2740,7 @@ const GARE_2627 = [
   ["g21","2027-04-05","2027-04-08","Giovanissimi Naz. Pila","gara"]
 ];
 const GA_MESI = ["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
-let gaOpen = null, gaDelPending = null, gaDelTimer = null, gaPassate = false;
+let gaOpen = null, gaDelPending = null, gaDelTimer = null, gaPassate = false, gaIncolla = null, gaEsito = "";
 // --- lettura del calendario gare da PDF (formato a colonne per mese, oppure elenco "18-20 dicembre Nome") ---
 const CAL_MESI = ["GENNAIO","FEBBRAIO","MARZO","APRILE","MAGGIO","GIUGNO","LUGLIO","AGOSTO","SETTEMBRE","OTTOBRE","NOVEMBRE","DICEMBRE"];
 const CAL_FESTE = /(carnevale|martedi|martedì|pasqua|pasquetta|natale|capodanno|epifania|immacolata|ognissanti|ferragosto|festa)/i;
@@ -3127,13 +3127,60 @@ function renderGare(){
         + `<label class="sk-lbl">Tariffa iscrizione (€)</label><input class="sk-in" inputmode="decimal" data-ga="${g.id}" data-f="iscrizione" value="${skEsc(g.iscrizione)}">`
         + `<label class="sk-lbl">Skipass (€)</label><input class="sk-in" inputmode="decimal" data-ga="${g.id}" data-f="skipass" value="${skEsc(g.skipass)}">`
         + `<label class="sk-lbl">Note</label><input class="sk-in" data-ga="${g.id}" data-f="note" value="${skEsc(g.note)}">`
+        + (g.tipo==="gara" ? gaBloccoPresenze(g) : "")
         + `<button class="reset-btn sk-del" data-gadel="${g.id}">${gaDelPending===g.id ? "Tocca di nuovo per eliminare" : "🗑 Elimina"}</button></div>`;
     }
     const costi = [g.iscrizione ? "iscrizione € " + g.iscrizione : "", g.skipass ? "skipass € " + g.skipass : ""].filter(Boolean).join(" · ");
-    const sub = gaQuando(g) + (g.tipo==="festa" ? " · festività" : "") + (costi ? " · " + costi : "") + (g.note ? " · " + g.note : "");
+    const sub = gaQuando(g) + (g.tipo==="festa" ? " · festività" : "") + ((g.presenti||[]).length ? " · " + (g.presenti||[]).length + " presenti" : "") + (costi ? " · " + costi : "") + (g.note ? " · " + g.note : "");
     return intest + `<div class="sk-card ${gaFine(g) < oggi ? "ga-pass" : ""}"><button class="sk-head" data-gaopen="${g.id}"><div><div class="sk-name">${skEsc(g.titolo)}</div><div class="sk-sub">${skEsc(sub)}</div></div><span>${open?"⌃":"⌄"}</span></button>${body}</div>`;
   }).join("");
 }
+// presenze alla gara: elenco di chi ha detto sì nel sondaggio (testo incollato o screenshot), da spuntare e correggere a mano
+function gaBloccoPresenze(g){
+  const pres = new Set((g.presenti || []).map(normNome)), bambini = trBambini();
+  const n = bambini.filter(p=>pres.has(normNome(p.cognome + " " + p.nome))).length;
+  return `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Presenti: ${n} su ${bambini.length} atleti</div>`
+    + `<button class="quick-day-btn" data-gaincolla="${g.id}" style="width:100%; margin-bottom:8px;">📋 Presenze dal sondaggio</button>`
+    + (gaIncolla===g.id ? `<div style="margin-bottom:10px;"><div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:6px;">Incolla i nomi, oppure carica lo screenshot di chi ha votato <b>“Sì / Presente”</b> (uno screenshot per ogni risposta: non mettere insieme chi ha detto no).</div><textarea id="gaIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><label class="quick-day-btn" style="display:block; width:100%; margin-top:6px; text-align:center; cursor:pointer;">🖼 Carica o incolla uno screenshot<input type="file" accept="image/*" id="gaImg" style="display:none;"></label><div id="gaOcrMsg" style="font-size:12.5px; color:var(--ink-soft); min-height:16px; margin-top:4px;"></div><button class="quick-day-btn" data-gaapplica="${g.id}" style="width:100%; margin-top:6px;">Segna come presenti</button></div>` : "")
+    + (gaEsito && gaOpen===g.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:#FFF8E1;">${gaEsito}</div>` : "")
+    + `<div style="display:flex; justify-content:flex-end; font-size:11.5px; font-weight:800; color:var(--ink-soft); padding:0 18px;"><span>PRESENTE</span></div>`
+    + bambini.map(p=>{
+        const nm = p.cognome + " " + p.nome, on = pres.has(normNome(nm));
+        return `<div class="bk-row"><span style="font-weight:${on ? 800 : 600};">${skEsc(nm)}</span><span style="padding-right:14px;"><input type="checkbox" data-gapres="${g.id}" data-n="${skEsc(nm)}" ${on ? "checked" : ""} style="width:24px; height:24px;"></span></div>`;
+      }).join("");
+}
+document.getElementById("gaList").addEventListener("change", e=>{
+  if(e.target.id==="gaImg"){ const f = e.target.files && e.target.files[0]; e.target.value = ""; trLeggiScreenshot(f, "gaOcrMsg", "gaIncollaTxt"); e.stopPropagation(); return; }
+  const t = e.target;
+  if(t.dataset && t.dataset.gapres){
+    if(vistaArchivio()){ renderGare(); return; }
+    const g = gare().find(x=>x.id===t.dataset.gapres); if(!g) return;
+    const k = normNome(t.dataset.n);
+    g.presenti = (g.presenti || []).filter(n=>normNome(n)!==k);
+    if(t.checked) g.presenti.push(t.dataset.n);
+    saveData(); renderGare();
+  }
+}, true);
+document.getElementById("gaList").addEventListener("paste", e=>{
+  if(e.target.id!=="gaIncollaTxt") return;
+  const it = Array.from((e.clipboardData && e.clipboardData.items) || []).find(x=>x.type && x.type.startsWith("image/"));
+  if(it){ e.preventDefault(); trLeggiScreenshot(it.getAsFile(), "gaOcrMsg", "gaIncollaTxt"); }
+});
+document.getElementById("gaList").addEventListener("click", e=>{
+  const inc = e.target.closest("[data-gaincolla]");
+  if(inc){ gaIncolla = gaIncolla===inc.dataset.gaincolla ? null : inc.dataset.gaincolla; gaEsito = ""; renderGare(); return; }
+  const ap = e.target.closest("[data-gaapplica]");
+  if(ap){
+    if(vistaArchivio()) return;
+    const g = gare().find(x=>x.id===ap.dataset.gaapplica), txt = (document.getElementById("gaIncollaTxt") || {}).value || "";
+    if(!g) return;
+    const r = trAbbina(txt), set = new Set((g.presenti || []).map(normNome));
+    r.trovati.forEach(nm=>set.add(normNome(nm)));
+    g.presenti = trBambini().map(p=>p.cognome + " " + p.nome).filter(nm=>set.has(normNome(nm)));
+    gaEsito = "✅ Segnati " + r.trovati.length + " atleti" + (r.nonTrovati.length ? ".<br><b>Non riconosciuti (" + r.nonTrovati.length + "):</b> " + r.nonTrovati.map(skEsc).join(", ") + "<br>Segnali a mano nell'elenco qui sotto." : ".");
+    gaIncolla = null; saveData(); renderGare();
+  }
+});
 document.getElementById("gaList").addEventListener("click", e=>{
   const del = e.target.closest("[data-gadel]");
   if(del){
@@ -4094,6 +4141,12 @@ onAuthStateChanged(auth, async u=>{
 });
 </script>
 <script>window.pranziApp = { people: function(){ return people; }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; },
+  stagioni: function(){ return seasons.map(function(x){ return { id:x.id, label:x.label }; }); },
+  datiStagione: function(id){
+    var ultima = seasons.length > 0 && id === seasons[seasons.length - 1].id, a = (appState.arch || {})[id] || {};
+    var lab = (seasons.find(function(x){ return x.id === id; }) || {}).label || "";
+    return { label:lab, people:(appState.data && appState.data[id]) || [], gare: ultima ? gareLive() : (a.gare || []), start: ultima ? (appState.gareStart || []) : (a.gareStart || []) };
+  },
   gareDati: function(){
     var viva = seasons.length > 0 && currentSeasonId === seasons[seasons.length - 1].id;
     if(viva) return { gare: gareLive(), start: appState.gareStart || [] };
