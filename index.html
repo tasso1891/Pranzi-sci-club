@@ -275,6 +275,12 @@
     <button class="home-btn" data-go="gare"><span class="ico">🏁</span><b>Gare</b><small>calendario</small></button>
     <button class="home-btn" data-go="trasferte"><span class="ico">🚌</span><b>Trasferte</b><small>soldi e chi ha pagato</small></button>
     <button class="home-btn" id="homeNuovaStag" style="grid-column:1 / -1; flex-direction:row; justify-content:center; padding:14px; gap:10px;"><span class="ico" style="font-size:26px;">🆕</span><b>Nuova stagione</b></button>
+    <div id="homeStagVecchie" style="grid-column:1 / -1; display:none; background:#fff; border:1px solid var(--border); border-radius:16px; padding:12px 14px;">
+      <div style="font-size:13px; font-weight:800; color:var(--blue-dark);">📖 Stagioni passate</div>
+      <div class="season-chips" id="homeStagChips" style="margin-top:8px; flex-wrap:wrap;"></div>
+      <div id="homeStagMsg" style="font-size:12.5px; line-height:1.45; color:var(--ink-soft); margin-top:8px;"></div>
+      <button class="reset-btn" id="homeStagTorna" style="display:none; margin-top:8px; width:100%;">↩ Torna alla stagione attuale</button>
+    </div>
   </div>
 </div>
 
@@ -854,7 +860,7 @@ async function loadData(){
   }
   seasons = appState.seasons;
   const pref = await storeGet("pranzi-current-season");
-  currentSeasonId = seededSeasonId || ((pref && seasons.some(s=>s.id===pref)) ? pref : seasons[seasons.length-1].id);
+  currentSeasonId = seededSeasonId || seasons[seasons.length-1].id;   // l'app si apre sempre sulla stagione attuale; le passate si scelgono dalla home
   people = appState.data[currentSeasonId] || [];
   if(fromOldShared) await persistAppState();
   if(seededSeasonId) saveData();
@@ -1620,6 +1626,25 @@ function renderSeasonChips(){
   }));
 }
 
+// home: scelta delle stagioni passate (senza passare dai Pranzi)
+function renderHomeStagioni(){
+  const box = document.getElementById("homeStagVecchie"); if(!box) return;
+  const ultima = seasons.length ? seasons[seasons.length-1].id : "";
+  const vecchie = seasons.filter(x=>x.id!==ultima);
+  box.style.display = vecchie.length ? "" : "none";
+  if(!vecchie.length) return;
+  const ch = document.getElementById("homeStagChips");
+  ch.innerHTML = vecchie.slice().reverse().map(x=>`<button class="season-chip ${x.id===currentSeasonId?"active":""}" data-hstag="${x.id}">${x.label}</button>`).join("");
+  const arch = vistaArchivio(), st = seasons.find(x=>x.id===currentSeasonId);
+  document.getElementById("homeStagMsg").innerHTML = arch
+    ? "Stai guardando <b>" + esc(st ? st.label : "") + "</b> in sola lettura: apri Pranzi, Atleti, Schede, Gare… per vedere i dati di quella stagione."
+    : "Tocca una stagione per vederne i dati. Alla riapertura l'app torna sempre alla stagione attuale.";
+  document.getElementById("homeStagTorna").style.display = arch ? "" : "none";
+}
+document.getElementById("homeStagChips").addEventListener("click", e=>{
+  const b = e.target.closest("[data-hstag]"); if(b) switchSeason(b.dataset.hstag);
+});
+document.getElementById("homeStagTorna").addEventListener("click", ()=>{ if(seasons.length) switchSeason(seasons[seasons.length-1].id); });
 function render(){
   renderSeasonChips();
   computeSummary();
@@ -1641,7 +1666,7 @@ function render(){
     } else b.style.display = "none";
   }
   document.querySelector(".footer").style.display = inHome ? "" : "none";
-  if(currentView==="home"){ }
+  if(currentView==="home"){ renderHomeStagioni(); }
   else if(currentView==="registra") renderRegisterList();
   else if(currentView==="persone"){ renderChips(); renderPeopleList(); }
   else if(currentView==="giorni") renderDaysList();
