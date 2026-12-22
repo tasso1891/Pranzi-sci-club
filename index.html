@@ -280,6 +280,7 @@
       <div class="season-chips" id="homeStagChips" style="margin-top:8px; flex-wrap:wrap;"></div>
       <div id="homeStagMsg" style="font-size:12.5px; line-height:1.45; color:var(--ink-soft); margin-top:8px;"></div>
       <button class="reset-btn" id="homeStagTorna" style="display:none; margin-top:8px; width:100%;">↩ Torna alla stagione attuale</button>
+      <button class="reset-btn" id="homeStagDel" style="display:none; margin-top:8px; width:100%;"></button>
     </div>
   </div>
 </div>
@@ -614,7 +615,7 @@
   <button class="reset-btn" id="bkBtn" style="margin-right:8px;">💾 Backup</button>
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 22 dic · presenze gare, riporto saldi, stagioni passate</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 22 dic (2) · stagioni passate con eliminazione</div>
 </div>
 
 <div class="savebar">
@@ -1595,7 +1596,7 @@ function updateSeasonDelBtn(){
   b.textContent = seasonDelPending ? `🗑 Tocca di nuovo per eliminare ${label}` : `🗑 Elimina stagione ${label}`;
 }
 function requestDeleteSeason(){
-  if(seasons.length <= 1) return;
+  if(seasons.length <= 1 || !vistaArchivio()) return;   // si elimina solo una stagione passata, dal riquadro in home
   if(seasonDelPending){
     clearTimeout(seasonDelTimer);
     seasonDelPending = false;
@@ -1613,7 +1614,8 @@ function requestDeleteSeason(){
   seasonDelPending = true;
   updateSeasonDelBtn();
   clearTimeout(seasonDelTimer);
-  seasonDelTimer = setTimeout(()=>{ seasonDelPending = false; updateSeasonDelBtn(); }, 3500);
+  seasonDelTimer = setTimeout(()=>{ seasonDelPending = false; updateSeasonDelBtn(); renderHomeStagioni(); }, 3500);
+  renderHomeStagioni();
 }
 
 function renderSeasonChips(){
@@ -1641,7 +1643,12 @@ function renderHomeStagioni(){
     ? "Stai guardando <b>" + esc(st ? st.label : "") + "</b> in sola lettura: apri Pranzi, Atleti, Schede, Gare… per vedere i dati di quella stagione."
     : "Tocca una stagione per vederne i dati. Alla riapertura l'app torna sempre alla stagione attuale.";
   document.getElementById("homeStagTorna").style.display = arch ? "" : "none";
+  const bd = document.getElementById("homeStagDel");
+  bd.style.display = arch ? "" : "none";
+  bd.classList.toggle("confirm", seasonDelPending);
+  bd.textContent = seasonDelPending ? "🗑 Tocca di nuovo per eliminare " + (st ? st.label : "") : "🗑 Elimina stagione " + (st ? st.label : "");
 }
+document.getElementById("homeStagDel").addEventListener("click", requestDeleteSeason);
 document.getElementById("homeStagChips").addEventListener("click", e=>{
   const b = e.target.closest("[data-hstag]"); if(b) switchSeason(b.dataset.hstag);
 });
@@ -1659,6 +1666,7 @@ function render(){
   { const solo = ["attrezzatura","gare","trasferte"].includes(currentView);
     ["seasonAddToggle","seasonForm"].forEach(i=>{ const e = document.getElementById(i); if(e) e.style.display = "none"; });   // "Nuova stagione" solo dalla home
     { const e = document.getElementById("seasonBtns"); if(e) e.style.display = solo ? "none" : ""; }
+    { const e = document.getElementById("seasonDelBtn"); if(e) e.style.display = "none"; }   // l'eliminazione delle stagioni si fa solo dalla home
     const b = document.getElementById("roBanner");
     if(solo && vistaArchivio()){
       const st = seasons.find(x=>x.id===currentSeasonId);
