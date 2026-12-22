@@ -615,7 +615,7 @@
   <button class="reset-btn" id="bkBtn" style="margin-right:8px;">💾 Backup</button>
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 22 dic (2) · stagioni passate con eliminazione</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 22 dic (3) · eliminazione stagioni dalla home</div>
 </div>
 
 <div class="savebar">
@@ -1596,11 +1596,20 @@ function updateSeasonDelBtn(){
   b.textContent = seasonDelPending ? `🗑 Tocca di nuovo per eliminare ${label}` : `🗑 Elimina stagione ${label}`;
 }
 function requestDeleteSeason(){
-  if(seasons.length <= 1 || !vistaArchivio()) return;   // si elimina solo una stagione passata, dal riquadro in home
+  if(seasons.length <= 1) return;   // si elimina solo dal riquadro «Stagioni passate» in home
   if(seasonDelPending){
     clearTimeout(seasonDelTimer);
     seasonDelPending = false;
-    const id = currentSeasonId;
+    const id = currentSeasonId, pos = seasons.findIndex(x=>x.id===id);
+    if(pos === seasons.length - 1 && pos > 0){
+      // era la stagione attuale (creata per errore?): la precedente torna quella attuale, con schede e gare che aveva
+      const prevId = seasons[pos-1].id, a = (appState.arch || {})[prevId];
+      if(a){
+        appState.schede = a.schede || []; appState.gare = a.gare || []; appState.gareStart = a.gareStart || []; appState.gareClass = a.gareClass || [];
+        appState.calPdf = a.calPdf || { tipo:"statico" };
+        delete appState.arch[prevId];
+      }
+    }
     appState.seasons = appState.seasons.filter(s=>s.id!==id);
     delete appState.data[id]; if(appState.arch) delete appState.arch[id];
     seasons = appState.seasons;
@@ -1633,20 +1642,21 @@ function renderSeasonChips(){
 function renderHomeStagioni(){
   const box = document.getElementById("homeStagVecchie"); if(!box) return;
   const ultima = seasons.length ? seasons[seasons.length-1].id : "";
-  const vecchie = seasons.filter(x=>x.id!==ultima);
-  box.style.display = vecchie.length ? "" : "none";
-  if(!vecchie.length) return;
+  const vecchie = seasons.slice();   // tutte le stagioni, anche l'attuale: serve per poterla eliminare se creata per errore
+  box.style.display = vecchie.length > 1 ? "" : "none";
+  if(vecchie.length < 2) return;
   const ch = document.getElementById("homeStagChips");
-  ch.innerHTML = vecchie.slice().reverse().map(x=>`<button class="season-chip ${x.id===currentSeasonId?"active":""}" data-hstag="${x.id}">${x.label}</button>`).join("");
+  ch.innerHTML = vecchie.slice().reverse().map(x=>`<button class="season-chip ${x.id===currentSeasonId?"active":""}" data-hstag="${x.id}">${x.label}${x.id===ultima ? " ★" : ""}</button>`).join("");
   const arch = vistaArchivio(), st = seasons.find(x=>x.id===currentSeasonId);
   document.getElementById("homeStagMsg").innerHTML = arch
     ? "Stai guardando <b>" + esc(st ? st.label : "") + "</b> in sola lettura: apri Pranzi, Atleti, Schede, Gare… per vedere i dati di quella stagione."
-    : "Tocca una stagione per vederne i dati. Alla riapertura l'app torna sempre alla stagione attuale.";
+    : "Stai guardando la stagione attuale (★). Tocca una stagione passata per vederne i dati: alla riapertura l'app torna sempre all'attuale.";
   document.getElementById("homeStagTorna").style.display = arch ? "" : "none";
   const bd = document.getElementById("homeStagDel");
-  bd.style.display = arch ? "" : "none";
+  bd.style.display = "";
   bd.classList.toggle("confirm", seasonDelPending);
-  bd.textContent = seasonDelPending ? "🗑 Tocca di nuovo per eliminare " + (st ? st.label : "") : "🗑 Elimina stagione " + (st ? st.label : "");
+  const nome = (arch ? "stagione " : "stagione attuale ") + (st ? st.label : "");
+  bd.textContent = seasonDelPending ? "🗑 Tocca di nuovo per eliminare la " + nome : "🗑 Elimina la " + nome;
 }
 document.getElementById("homeStagDel").addEventListener("click", requestDeleteSeason);
 document.getElementById("homeStagChips").addEventListener("click", e=>{
