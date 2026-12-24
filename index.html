@@ -426,6 +426,8 @@
   <div style="font-size:13px; color:var(--ink-soft); line-height:1.5;">Ogni bambino ha un link personale: il genitore lo apre dal telefono, senza password, e vede solo i dati del suo bambino: pranzi e versamenti, calendario gare, ordini di partenza, classifiche e obiettivo (lo Ski room solo se premi “Mostra ai genitori” nel Registro). Il link si aggiorna da solo a ogni modifica. Mandalo solo al genitore giusto.</div>
   <button class="bk-btn" id="lkTutti">🔗 Crea i link mancanti</button>
   <button class="bk-btn sec" id="lkAggiorna">🔄 Aggiorna ora le pagine dei genitori</button>
+  <button class="bk-btn sec" id="lkControllo">🔍 Controlla le novità dei genitori</button>
+  <div id="lkCtrl" style="font-size:12.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word; margin:4px 0 8px; display:none; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px;"></div>
   <div id="lkMsg" style="font-size:13.5px; font-weight:700; color:var(--blue-dark); margin:4px 0 6px; min-height:18px; line-height:1.4;"></div>
   <input id="lkCerca" placeholder="Cerca un bambino…" style="width:100%; padding:11px 12px; border-radius:12px; border:1px solid var(--border); font-size:14px; background:#fff; margin:4px 0 6px;">
   <div id="lkLista"></div>
@@ -615,7 +617,7 @@
   <button class="reset-btn" id="bkBtn" style="margin-right:8px;">💾 Backup</button>
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 22 dic (3) · eliminazione stagioni dalla home</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 24 dic · controllo novità genitori</div>
 </div>
 
 <div class="savebar">
@@ -954,6 +956,59 @@ async function pubblicaGenitori(){
   lkPubInCorso = false;
   if(lkPubRichiesta){ lkPubRichiesta = false; pubblicaGenitori(); }
 }
+// ---- Controllo novità: mostra cosa è cambiato nelle pagine dei genitori dall'ultimo controllo ----
+function ctrlStabile(x){
+  if(Array.isArray(x)) return x.map(ctrlStabile);
+  if(x && typeof x === "object"){ const o = {}; Object.keys(x).sort().forEach(k=>{ if(x[k] !== undefined && x[k] !== null && x[k] !== "") o[k] = ctrlStabile(x[k]); }); return o; }
+  if(typeof x === "string") return x.replace(/\s+/g, " ").trim();
+  return x;
+}
+function ctrlTesto(x){ return JSON.stringify(ctrlStabile(x === undefined ? null : x)); }
+function ctrlDiff(a, b){
+  a = String(a); b = String(b);
+  let i = 0; while(i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0; while(j < a.length - i && j < b.length - i && a[a.length-1-j] === b[b.length-1-j]) j++;
+  const tg = (x, n)=>{ const t = x.slice(Math.max(0, i - 25), x.length - j + 25); return (i > 25 ? "…" : "") + t.slice(0, n) + (t.length > n ? "…" : ""); };
+  return "prima: " + tg(a, 160) + "\n      ora:   " + tg(b, 160);
+}
+async function lkControllo(){
+  const box = document.getElementById("lkCtrl"); box.style.display = ""; box.textContent = "Controllo in corso…";
+  try{
+    if(!window.cloudGenitori || !window.cloudGenitori.leggi) throw new Error("serve la connessione");
+    const NOMI = { pranzi:"Pranzi", acconto:"Acconto gare", ski:"Ski room", partenza:"Ordine di partenza", classifica:"Classifiche", obiettivo:"Obiettivo", gare:"Calendario gare", numeri:"Numeri utili" };
+    const ora = {};
+    const [cg, nu] = await Promise.all([window.cloudGenitori.leggi("calendario-gare"), window.cloudGenitori.leggi("numeri-utili")]);
+    ora["*|gare"] = cg ? ctrlTesto([cg.gare, cg.pdf, cg.pdfId, cg.pdfNome]) : null;
+    ora["*|numeri"] = nu ? ctrlTesto((nu.staff || []).map(p=>[p.n, p.t, p.note || ""])) : null;
+    const u = lkStagione(); let nBimbi = 0;
+    for(const p of (appState.data[u.id] || [])){
+      const tok = (appState.link || {})[lkChiave(p)]; if(!tok) continue;
+      const d = await window.cloudGenitori.leggi(tok); if(!d) continue; nBimbi++;
+      const nome = p.cognome + " " + p.nome;
+      ora[nome + "|pranzi"] = ctrlTesto([d.pagato, d.consumati, d.giorni, d.versamenti]);
+      ora[nome + "|acconto"] = ctrlTesto(d.accGare);
+      if(d.ski && Array.isArray(d.ski.voci)) ora[nome + "|ski"] = ctrlTesto(d.ski);
+      ora[nome + "|partenza"] = ctrlTesto(d.partenze || []);
+      ora[nome + "|classifica"] = ctrlTesto(d.classifiche || []);
+      ora[nome + "|obiettivo"] = ctrlTesto(String(d.obiettivo || ""));
+    }
+    let prima = null; try{ prima = JSON.parse(localStorage.getItem("pranzi_ctrlNov") || "null"); }catch(e){}
+    const righe = [];
+    if(!prima){ righe.push("Primo controllo: ho memorizzato lo stato attuale di " + nBimbi + " pagine. Al prossimo controllo vedrai qui cosa è cambiato."); }
+    else {
+      Object.keys(ora).forEach(k=>{
+        if(ora[k] === null) return;               // dato non letto: non è una modifica
+        if(prima[k] === undefined){ righe.push("• " + k.split("|")[0].replace("*", "Tutti") + " – " + NOMI[k.split("|")[1]] + ": nuovo"); return; }
+        if(prima[k] !== ora[k]) righe.push("• " + k.split("|")[0].replace("*", "Tutti i bambini") + " – " + NOMI[k.split("|")[1]] + "\n      " + ctrlDiff(prima[k], ora[k]));
+      });
+      if(!righe.length) righe.push("Nessuna modifica dall'ultimo controllo: i genitori non dovrebbero vedere nessuna novità.");
+      else righe.unshift("Cambiato dall'ultimo controllo (i genitori vedranno «Novità» su queste sezioni):");
+    }
+    const nuovo = Object.assign({}, prima || {}); Object.keys(ora).forEach(k=>{ if(ora[k] !== null) nuovo[k] = ora[k]; });
+    try{ localStorage.setItem("pranzi_ctrlNov", JSON.stringify(nuovo)); }catch(e){}
+    box.textContent = righe.join("\n");
+  }catch(e){ box.textContent = "Non riuscito: " + String((e && (e.code || e.message)) || e); }
+}
 async function lkAggiornaOra(){
   lkMsg("Aggiorno le pagine dei genitori…");
   try{
@@ -1008,13 +1063,14 @@ function lkRender(){
     return `<div class="bk-row"><div><div style="font-weight:700;">${esc(p.cognome)} ${esc(p.nome)}</div><div style="font-size:12px; color:var(--ink-soft);">${stato}</div></div><div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;"><button class="bk-mini" data-lkc="${i}">Copia</button>${wa}<button class="bk-mini" data-lkn="${i}" title="Nuovo link (il vecchio smette di funzionare)">↻</button></div></div>`;
   }).join("") || '<div style="font-size:13px; color:var(--ink-soft);">Nessun bambino trovato.</div>';
 }
-function lkApri(){ lkMsg(""); document.getElementById("lkCerca").value = ""; lkRender(); document.getElementById("lkOverlay").classList.add("show"); }
+function lkApri(){ lkMsg(""); document.getElementById("lkCtrl").style.display = "none"; document.getElementById("lkCerca").value = ""; lkRender(); document.getElementById("lkOverlay").classList.add("show"); }
 function lkChiudi(){ document.getElementById("lkOverlay").classList.remove("show"); }
 document.getElementById("lkBtn").addEventListener("click", lkApri);
 document.getElementById("lkClose").addEventListener("click", lkChiudi);
 document.getElementById("lkOverlay").addEventListener("click", e=>{ if(e.target.id==="lkOverlay") lkChiudi(); });
 document.getElementById("lkCerca").addEventListener("input", lkRender);
 document.getElementById("lkAggiorna").addEventListener("click", lkAggiornaOra);
+document.getElementById("lkControllo").addEventListener("click", lkControllo);
 document.getElementById("lkTutti").addEventListener("click", ()=>{
   let n = 0;
   lkLista().forEach(p=>{ if(!lkToken(p, false)){ lkToken(p, true); n++; } });
@@ -4137,6 +4193,7 @@ window.cloudTesti = {
 };
 window.cloudGenitori = {
   async pubblica(tok, dati){ await setDoc(doc(db, "genitori", tok), dati); },
+  async leggi(id){ const x = await getDoc(doc(db, "genitori", id)); return x.exists() ? x.data() : null; },
   async elimina(tok){ await deleteDoc(doc(db, "genitori", tok)); },
   async pubblicaPdf(id, b64){
     const P = 700000, n = Math.max(1, Math.ceil(b64.length / P));

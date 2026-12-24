@@ -361,7 +361,17 @@ function errore(chiave){ erroreCorrente = chiave; out.replaceChildren(el("div", 
 const accordion = [];
 // novità: si ricorda (su questo telefono) cosa ha già visto il genitore e si segnalano le sezioni cambiate dopo
 let novita = [], bannerNov = null, primaVisita = null;
-function impronta(x){ const j = JSON.stringify(x === undefined ? null : x); let h = 5381; for(let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + j.length; }
+function stabile(x){
+  if(Array.isArray(x)) return x.map(stabile);
+  if(x && typeof x === "object"){ const o = {}; Object.keys(x).sort().forEach(k=>{ if(x[k] !== undefined && x[k] !== null && x[k] !== "") o[k] = stabile(x[k]); }); return o; }
+  if(typeof x === "string") return x.replace(/\s+/g, " ").trim();
+  return x;
+}
+function testoImpronta(x){ return JSON.stringify(stabile(x === undefined ? null : x)); }
+function impronta(x){ const j = testoImpronta(x); let h = 5381; for(let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + j.length; }
+const DBG = /[?&]dbg=1/.test(location.search); const dbgRighe = [];
+function leggiVistoJ(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto() + "_j") || "{}") || {}; }catch(e){ return {}; } }
+function salvaVistoJ(k, j){ try{ const v = leggiVistoJ(); v[k] = j; localStorage.setItem(chiaveVisto() + "_j", JSON.stringify(v)); }catch(e){} }
 function chiaveVisto(){ return "genitori_visto2_" + (ctx ? ctx.token : ""); }
 function leggiVisto(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto()) || "{}") || {}; }catch(e){ return {}; } }
 function salvaVisto(k, h){ try{ const v = leggiVisto(); v[k] = h; localStorage.setItem(chiaveVisto(), JSON.stringify(v)); }catch(e){} }
@@ -375,9 +385,13 @@ function sezione(icona, titolo, pannello, alAprire, nov){
   const b = el("button", "acc"), idx = accordion.length;
   let info = null, badge = null;
   if(nov){
-    const k = nov[0], h = impronta(nov[1]), v = leggiVisto();
-    if(v[k] === undefined && primaVisita) salvaVisto(k, h);
-    else if(v[k] !== h){ info = { k, h, titolo, visto:false }; novita.push(info); badge = el("span", "novita", t("new_badge")); }
+    const k = nov[0], dati = nov[1], h = impronta(dati), v = leggiVisto(), j = testoImpronta(dati);
+    const mancante = dati === null || dati === undefined;   // dato non caricato (rete): non e' una novita'
+    if(DBG) dbgRighe.push(k + " | salvato=" + v[k] + " | ora=" + h + (mancante ? " | MANCANTE" : "") + (v[k] !== undefined && v[k] !== h ? "\n   prima: " + String(leggiVistoJ()[k]).slice(0, 300) + "\n   ora:   " + j.slice(0, 300) : ""));
+    if(!mancante){
+      if(v[k] === undefined && primaVisita){ salvaVisto(k, h); salvaVistoJ(k, j); }
+      else if(v[k] !== h){ info = { k, h, j, titolo, visto:false }; novita.push(info); badge = el("span", "novita", t("new_badge")); }
+    }
   }
   b.append(el("span", "ico", icona), el("b", "", titolo));
   if(badge) b.append(badge);
@@ -386,7 +400,7 @@ function sezione(icona, titolo, pannello, alAprire, nov){
   const chiudiTutti = ()=>accordion.forEach(x=>{ x.b.classList.remove("open"); x.p.classList.remove("open"); });
   const apri = ()=>{
     chiudiTutti(); b.classList.add("open"); pannello.classList.add("open"); apertoIdx = idx;
-    if(info && !info.visto){ info.visto = true; salvaVisto(info.k, info.h); if(badge) badge.remove(); aggiornaBannerNov(); }
+    if(info && !info.visto){ info.visto = true; salvaVisto(info.k, info.h); salvaVistoJ(info.k, info.j); if(badge) badge.remove(); aggiornaBannerNov(); }
     if(alAprire && !pannello.dataset.fatto){ pannello.dataset.fatto = "1"; alAprire(); }
   };
   b.addEventListener("click", ()=>{ if(pannello.classList.contains("open")){ chiudiTutti(); apertoIdx = -1; } else apri(); });
@@ -593,6 +607,7 @@ function disegna(){
 
   const ag = d.aggiornato ? new Date(d.aggiornato) : null;
   frag.append(el("div", "foot", ag ? t("upd", { d: ag.toLocaleDateString(LOC[lang], { day:"numeric", month:"long" }), h: ag.toLocaleTimeString(LOC[lang], { hour:"2-digit", minute:"2-digit" }) }) : ""));
+  if(DBG){ const pre = el("pre", "", dbgRighe.join("\n")); pre.style.cssText = "font:11px monospace;white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid #ccc;padding:8px;margin:12px 0"; frag.append(pre); }
   frag.insertBefore(bannerNov, c0); aggiornaBannerNov();
   out.replaceChildren(frag);
   if(apertoIdx >= 0 && accordion[apertoIdx]) accordion[apertoIdx].apri();
