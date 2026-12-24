@@ -335,6 +335,112 @@ function pianoRiporto(prec, voci, prezzo, nuovi, esterni, stPrec, stNuova, opz, 
   r.righe.sort((a, b) => a.nome.localeCompare(b.nome, "it", { sensitivity:"base" }));
   return r;
 }
+// ----- estratto conto in PDF: generatore minimale (Helvetica, testo e linee), senza librerie -----
+const PDF_HW = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+function pdfLarg(t, size, bold){
+  let w = 0;
+  String(t).split("").forEach(ch => {
+    let c = ch.charCodeAt(0);
+    if(c > 126 || c < 32){ const b = ch.normalize("NFD").charCodeAt(0); c = (b >= 32 && b <= 126) ? b : 63; if(ch === "€") c = 48; }
+    w += PDF_HW[c - 32];
+  });
+  return w * size / 1000 * (bold ? 1.07 : 1);
+}
+function pdfStr(t){
+  const mappa = { "€":128, "’":39, "‘":39, "“":34, "”":34, "–":45, "—":45, "•":42, "…":46, "−":45, "×":215 };
+  let o = "";
+  String(t).split("").forEach(ch => {
+    let c = mappa[ch] !== undefined ? mappa[ch] : ch.charCodeAt(0);
+    if(c > 255) c = 63;
+    if(c === 40 || c === 41 || c === 92) o += "\\" + String.fromCharCode(c);
+    else if(c < 32) o += " ";
+    else o += String.fromCharCode(c);
+  });
+  return "(" + o + ")";
+}
+function pdfAvvolgi(testo, maxW, size, bold){
+  const righe = []; let cur = "";
+  String(testo).split(/\s+/).filter(Boolean).forEach(par => {
+    while(pdfLarg(par, size, bold) > maxW){                 // parola più lunga della riga: la spezzo
+      let n = par.length; while(n > 1 && pdfLarg(par.slice(0, n), size, bold) > maxW) n--;
+      if(cur){ righe.push(cur); cur = ""; }
+      righe.push(par.slice(0, n)); par = par.slice(n);
+    }
+    const prova = cur ? cur + " " + par : par;
+    if(cur && pdfLarg(prova, size, bold) > maxW){ righe.push(cur); cur = par; } else cur = prova;
+  });
+  if(cur) righe.push(cur);
+  return righe.length ? righe : [""];
+}
+function pdfEuro(n){ return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("it-IT", { minimumFractionDigits:2, maximumFractionDigits:2 }); }
+// lista: [{ nome, stagione, agg, righe:[{d, desc, dare, avere}], dare, avere, tot, note:[testo] }]  ->  Uint8Array del PDF
+function pdfEstratti(lista, titoloSocieta){
+  const W = 595.28, H = 841.89, M = 40, pagine = [];
+  const NUM = x => (Math.round(x * 100) / 100).toString();
+  let ops = null, y = 0, corr = null;
+  const nuova = () => { ops = []; pagine.push(ops); y = H - M; };
+  const col = (r, g, b) => NUM(r) + " " + NUM(g) + " " + NUM(b);
+  const testo = (t, x, yy, size, bold, c) => ops.push("BT " + col.apply(null, c || [0.1, 0.1, 0.1]) + " rg /" + (bold ? "F2" : "F1") + " " + size + " Tf " + NUM(x) + " " + NUM(yy) + " Td " + pdfStr(t) + " Tj ET");
+  const testoDx = (t, xdx, yy, size, bold, c) => testo(t, xdx - pdfLarg(t, size, bold), yy, size, bold, c);
+  const rett = (x, yy, w, h, c) => ops.push(col.apply(null, c) + " rg " + NUM(x) + " " + NUM(yy) + " " + NUM(w) + " " + NUM(h) + " re f");
+  const linea = (x1, y1, x2, y2, c, sp) => ops.push(col.apply(null, c) + " RG " + (sp || 0.5) + " w " + NUM(x1) + " " + NUM(y1) + " m " + NUM(x2) + " " + NUM(y2) + " l S");
+  const CD = W - M - 70, CA = W - M, XD = M + 62, XV = M + 62, LV = CD - 70 - 8 - XV;   // colonne: data | voce | dare | avere
+  const testata = () => {
+    rett(M, y - 18, W - 2 * M, 18, [0.12, 0.23, 0.43]);
+    testo("Data", M + 6, y - 12.5, 9, true, [1, 1, 1]); testo("Voce", XV, y - 12.5, 9, true, [1, 1, 1]);
+    testoDx("Dare €", CD, y - 12.5, 9, true, [1, 1, 1]); testoDx("Avere €", CA - 4, y - 12.5, 9, true, [1, 1, 1]);
+    y -= 18;
+  };
+  lista.forEach(a => {
+    nuova();
+    testo((titoloSocieta || "Sci Club").toUpperCase(), M, y - 10, 10, true, [0.12, 0.23, 0.43]);
+    testoDx("Estratto conto", W - M, y - 10, 10, false, [0.4, 0.4, 0.4]);
+    linea(M, y - 16, W - M, y - 16, [0.12, 0.23, 0.43], 1.2); y -= 40;
+    testo(a.nome, M, y, 19, true, [0.1, 0.1, 0.1]); y -= 17;
+    testo("Stagione " + a.stagione + " · aggiornato al " + a.agg, M, y, 10, false, [0.4, 0.4, 0.4]); y -= 24;
+    testata();
+    if(!a.righe.length){ testo("Nessuna voce registrata.", M + 6, y - 16, 10, false, [0.4, 0.4, 0.4]); y -= 26; }
+    a.righe.forEach((r, i) => {
+      const rr = pdfAvvolgi(r.desc || "", LV, 9.5, false), h = Math.max(1, rr.length) * 12 + 8;
+      if(y - h < M + 40){ nuova(); testata(); }
+      if(i % 2 === 1) rett(M, y - h, W - 2 * M, h, [0.955, 0.965, 0.985]);
+      testo(r.d || "", M + 6, y - 14, 9, false, [0.35, 0.35, 0.35]);
+      rr.forEach((riga, k) => testo(riga, XV, y - 14 - k * 12, 9.5, false));
+      if(r.dare) testoDx(pdfEuro(r.dare), CD, y - 14, 9.5, false);
+      if(r.avere) testoDx(pdfEuro(r.avere), CA - 4, y - 14, 9.5, false, [0.12, 0.5, 0.3]);
+      linea(M, y - h, W - M, y - h, [0.85, 0.87, 0.9], 0.4);
+      y -= h;
+    });
+    const blocco = 120 + (a.note || []).length * 26;
+    if(y - blocco < M + 30) nuova();
+    y -= 4; linea(M, y, W - M, y, [0.1, 0.1, 0.1], 1);
+    testo("Somme", XV, y - 15, 10, true); testoDx(pdfEuro(a.dare), CD, y - 15, 10, true); testoDx(pdfEuro(a.avere), CA - 4, y - 15, 10, true, [0.12, 0.5, 0.3]); y -= 30;
+    const rosso = a.tot > 0, verde = a.tot < 0, c = rosso ? [0.75, 0.22, 0.17] : verde ? [0.12, 0.56, 0.3] : [0.3, 0.3, 0.3];
+    rett(M, y - 40, W - 2 * M, 40, rosso ? [0.99, 0.93, 0.92] : verde ? [0.9, 0.97, 0.93] : [0.94, 0.94, 0.94]);
+    testo(rosso ? "DA PAGARE" : verde ? "A CREDITO (da restituire)" : "SALDO", M + 12, y - 25, 11, true, c);
+    testoDx(a.tot === 0 ? "In pari" : "€ " + pdfEuro(Math.abs(a.tot)), W - M - 12, y - 26, 17, true, c);
+    y -= 56;
+    (a.note || []).forEach(n => pdfAvvolgi(n, W - 2 * M, 8.5, false).forEach(riga => { testo(riga, M, y, 8.5, false, [0.4, 0.4, 0.4]); y -= 11; }));
+  });
+  pagine.forEach((p, i) => { ops = p; testoDx("Pagina " + (i + 1) + " di " + pagine.length, W - M, 22, 8, false, [0.5, 0.5, 0.5]); });
+  // ---- struttura del file ----
+  const og = [];                                            // oggetti, indice+1 = numero
+  og.push("<< /Type /Catalog /Pages 2 0 R >>");
+  og.push("<< /Type /Pages /Kids [" + pagine.map((p, i) => (5 + i * 2) + " 0 R").join(" ") + "] /Count " + pagine.length + " >>");
+  og.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  og.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  pagine.forEach((p, i) => {
+    const cont = p.join("\n");
+    og.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents " + (6 + i * 2) + " 0 R >>");
+    og.push("<< /Length " + cont.length + " >>\nstream\n" + cont + "\nendstream");
+  });
+  let out = "%PDF-1.4\n"; const off = [];
+  og.forEach((o, i) => { off.push(out.length); out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; });
+  const xref = out.length;
+  out += "xref\n0 " + (og.length + 1) + "\n0000000000 65535 f \n" + off.map(x => String(x).padStart(10, "0") + " 00000 n \n").join("") + "trailer\n<< /Size " + (og.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
+  const b = new Uint8Array(out.length); for(let i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;
+  return b;
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -512,6 +618,41 @@ async function bkRipristina(){
     $("cvBkTxt").value = "";
     bkMsg("Backup ripristinato. (Il testo dei dati di prima è nella clipboard, se serve tornare indietro.)");
   }catch(e){ bkMsg("Ripristino non riuscito: controlla la connessione. Nulla è stato cambiato."); }
+}
+// ----- estratti conto in PDF -----
+function datiEstratto(p){
+  aggiornaIscrizioni();
+  const c = contoDi(p), b = ponte(), st = (b.stagioni ? b.stagioni() : []).find(x => x.id === b.stagione()), oggi = new Date();
+  const righe = c.auto.concat(c.man).map(r => {
+    const altro = r.altro ? atletaDa(r.altro) : null;
+    return { d:r.d ? dIt(r.d) : "", desc:(r.desc || "") + (altro ? " (" + cap(altro.cognome) + ")" : ""), dare:r.lato === "dare" ? r.eur : 0, avere:r.lato === "avere" ? r.eur : 0 };
+  });
+  const note = [];
+  if(c.restoPranzi) note.push("Dai pranzi restano " + eur(c.restoPranzi) + " non usati: sono già conteggiati e si scalano da quello che deve.");
+  note.push("Dare = a carico dell'atleta · Avere = a suo favore. Saldo = Dare meno Avere.");
+  return { nome:nomeCompleto(p), stagione:(st && st.label) || "", agg:oggi.toLocaleDateString("it-IT"), righe, dare:c.dare, avere:c.avere, tot:c.tot, note };
+}
+async function consegnaPdf(bytes, nome){
+  const file = new File([bytes], nome, { type:"application/pdf" });
+  try{
+    if(navigator.canShare && navigator.canShare({ files:[file] })){ await navigator.share({ files:[file], title:nome }); return "PDF pronto: scegli dove inviarlo o salvarlo."; }
+  }catch(e){ if(e && e.name === "AbortError") return "Annullato."; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = nome;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  return "PDF scaricato.";
+}
+const nomeFile = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+async function pdfScheda(){
+  const p = atletaDa(cSel); if(!p) return;
+  const d = datiEstratto(p);
+  try{ $("cvPdfMsg").textContent = await consegnaPdf(pdfEstratti([d], "Sci Club Limone"), "Estratto-conto-" + nomeFile(d.nome) + "-" + nomeFile(d.stagione) + ".pdf"); }
+  catch(e){ $("cvPdfMsg").textContent = "PDF non riuscito."; }
+}
+async function pdfTutti(){
+  const lista = tuttiConti().map(datiEstratto).filter(d => d.righe.length).sort((a, b) => a.nome.localeCompare(b.nome, "it"));
+  if(!lista.length){ $("cvMsg").textContent = "Nessun conto con voci da stampare."; return; }
+  try{ $("cvMsg").textContent = (await consegnaPdf(pdfEstratti(lista, "Sci Club Limone"), "Estratti-conto-" + nomeFile(lista[0].stagione) + ".pdf")) + " (" + lista.length + " atleti, uno per pagina)"; }
+  catch(e){ $("cvMsg").textContent = "PDF non riuscito."; }
 }
 async function copiaElenco(){
   const ok = await copiaTesto(csv(items.filter(x => !x.del)));
@@ -975,7 +1116,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 24 dic (backup)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (estratto conto PDF)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
@@ -1006,11 +1147,13 @@ function creaUI(){
     + '<button id="cvRipGo" class="bk-btn" style="display:none; margin-top:8px;">Riporta ora</button></div>'
     + '<div id="cvDiag"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvLogBtn" class="bk-btn sec" style="flex:1;">📜 Modifiche</button><button id="cvCopia" class="bk-btn sec" style="flex:1;">📋 Copia i saldi</button></div>'
+    + '<button id="cvPdfTutti" class="bk-btn sec" style="margin-top:8px;">📄 Estratti conto PDF di tutti</button>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvScheda" style="display:none;">'
     + '<button id="cvIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Elenco atleti</button>'
     + '<div id="cvNome" style="text-align:center; font-size:18px; font-weight:800; color:#B42318; letter-spacing:.03em; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:10px;"></div>'
     + '<div id="cvTab"></div><div id="cvTot"></div>'
+    + '<button id="cvPdf" class="bk-btn" style="margin-top:10px;">📄 Estratto conto in PDF</button><div id="cvPdfMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); margin-top:6px;"></div>'
     + '<div id="cvForm" style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:14px;">'
     + '<div id="cvFormTit" style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
     + '<input id="cvDesc" placeholder="Descrizione (es. Acquisto attacco Marker)" style="' + campo + ' margin-bottom:8px;">'
@@ -1051,6 +1194,7 @@ function creaUI(){
   // Atleti
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
+  $("cvPdf").addEventListener("click", pdfScheda); $("cvPdfTutti").addEventListener("click", pdfTutti);
   $("cvFixBtn").addEventListener("click", cCorreggiSpeculari);
   $("cvImpBtn").addEventListener("click", () => { const b = $("cvImpBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
   $("cvImpFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { $("cvImpTxt").value = String(r.result || ""); impControlla(); }; r.readAsText(f, "utf-8"); });
