@@ -418,6 +418,16 @@
   <div id="pdfPagine" style="position:absolute; top:calc(56px + env(safe-area-inset-top)); bottom:0; left:0; right:0; overflow:auto; -webkit-overflow-scrolling:touch; padding:8px;"></div>
 </div>
 
+<div id="prOverlay" style="position:fixed; inset:0; z-index:2500; background:#fff; display:none; flex-direction:column;">
+  <div style="display:flex; gap:6px; align-items:center; padding:8px; background:#FFC107; flex-wrap:wrap;">
+    <select id="prSel" style="flex:1; min-width:140px; padding:8px; border-radius:10px; border:1px solid #c9a000; font-size:14px;"></select>
+    <button id="prRicarica" style="border:none; border-radius:10px; padding:8px 10px; font-weight:700;">↻</button>
+    <button id="prAzzera" style="border:none; border-radius:10px; padding:8px 10px; font-weight:700;">🧹 Azzera</button>
+    <button id="prChiudi" style="border:none; border-radius:10px; padding:8px 12px; font-weight:800;">✕</button>
+  </div>
+  <div style="font-size:11.5px; padding:4px 8px; background:#FFF3C4; color:#3b2a00;">Vedi la pagina come la vede il genitore, con i dati reali. «Azzera» riparte da zero (come una prima visita), così puoi provare le «Novità».</div>
+  <iframe id="prFrame" style="flex:1; border:0; width:100%;"></iframe>
+</div>
 <div id="lkOverlay"><div class="bk-sheet">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
     <div style="font-size:19px; font-weight:800; color:var(--blue-dark);">Link genitori</div>
@@ -426,6 +436,7 @@
   <div style="font-size:13px; color:var(--ink-soft); line-height:1.5;">Ogni bambino ha un link personale: il genitore lo apre dal telefono, senza password, e vede solo i dati del suo bambino: pranzi e versamenti, calendario gare, ordini di partenza, classifiche e obiettivo (lo Ski room solo se premi “Mostra ai genitori” nel Registro). Il link si aggiorna da solo a ogni modifica. Mandalo solo al genitore giusto.</div>
   <button class="bk-btn" id="lkTutti">🔗 Crea i link mancanti</button>
   <button class="bk-btn sec" id="lkAggiorna">🔄 Aggiorna ora le pagine dei genitori</button>
+  <button class="bk-btn sec" id="lkProva">🧪 Prova come genitore</button>
   <button class="bk-btn sec" id="lkControllo">🔍 Controlla le novità dei genitori</button>
   <div id="lkCtrl" style="font-size:12.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word; margin:4px 0 8px; display:none; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px 12px;"></div>
   <div id="lkMsg" style="font-size:13.5px; font-weight:700; color:var(--blue-dark); margin:4px 0 6px; min-height:18px; line-height:1.4;"></div>
@@ -617,7 +628,7 @@
   <button class="reset-btn" id="bkBtn" style="margin-right:8px;">💾 Backup</button>
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 24 dic · controllo novità genitori</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 24 dic (2) · prova come genitore</div>
 </div>
 
 <div class="savebar">
@@ -1009,6 +1020,25 @@ async function lkControllo(){
     box.textContent = righe.join("\n");
   }catch(e){ box.textContent = "Non riuscito: " + String((e && (e.code || e.message)) || e); }
 }
+function prUrl(){ const tok = document.getElementById("prSel").value; return tok ? lkUrl(tok) + "&prova=1&t=" + Date.now() : "about:blank"; }
+function prApri(){
+  const u = lkStagione(), sel = document.getElementById("prSel"); sel.innerHTML = "";
+  (appState.data[u.id] || []).slice().sort((a,b)=> (a.cognome + a.nome).localeCompare(b.cognome + b.nome, "it")).forEach(p=>{
+    const tok = (appState.link || {})[lkChiave(p)]; if(!tok) return;
+    const o = document.createElement("option"); o.value = tok; o.textContent = p.cognome + " " + p.nome; sel.appendChild(o);
+  });
+  if(!sel.options.length){ lkMsg("Prima crea i link dei bambini."); return; }
+  document.getElementById("prOverlay").style.display = "flex";
+  document.getElementById("prFrame").src = prUrl();
+}
+document.getElementById("lkProva").addEventListener("click", prApri);
+document.getElementById("prSel").addEventListener("change", ()=>{ document.getElementById("prFrame").src = prUrl(); });
+document.getElementById("prRicarica").addEventListener("click", ()=>{ document.getElementById("prFrame").src = prUrl(); });
+document.getElementById("prAzzera").addEventListener("click", ()=>{
+  try{ Object.keys(localStorage).filter(k=>k.indexOf("prova_") === 0).forEach(k=>localStorage.removeItem(k)); }catch(e){}
+  document.getElementById("prFrame").src = prUrl();
+});
+document.getElementById("prChiudi").addEventListener("click", ()=>{ document.getElementById("prOverlay").style.display = "none"; document.getElementById("prFrame").src = "about:blank"; });
 async function lkAggiornaOra(){
   lkMsg("Aggiorno le pagine dei genitori…");
   try{

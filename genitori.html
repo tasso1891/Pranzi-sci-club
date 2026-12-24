@@ -374,7 +374,9 @@ function leggiTok(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto() +
 function salvaTok(k, a){ try{ const v = leggiTok(); v[k] = a; localStorage.setItem(chiaveVisto() + "_t", JSON.stringify(v)); }catch(e){} }
 function leggiVistoJ(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto() + "_j") || "{}") || {}; }catch(e){ return {}; } }
 function salvaVistoJ(k, j){ try{ const v = leggiVistoJ(); v[k] = j; localStorage.setItem(chiaveVisto() + "_j", JSON.stringify(v)); }catch(e){} }
-function chiaveVisto(){ return "genitori_visto2_" + (ctx ? ctx.token : ""); }
+const PROVA = /[?&]prova=1/.test(location.search);   // aperta dall'app dell'allenatore: usa una memoria separata ("prova_")
+if(PROVA){ const st = document.createElement("style"); st.textContent = "#provaBar{position:sticky;top:0;z-index:50;background:#FFC107;color:#3b2a00;font:700 13px system-ui;text-align:center;padding:6px 8px}"; document.head.appendChild(st); const bar = document.createElement("div"); bar.id = "provaBar"; bar.textContent = "🧪 PROVA come genitore: stai guardando la pagina reale, ma non cambia nulla"; document.body.insertBefore(bar, document.body.firstChild); }
+function chiaveVisto(){ return (PROVA ? "prova_" : "") + "genitori_visto2_" + (ctx ? ctx.token : ""); }
 function leggiVisto(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto()) || "{}") || {}; }catch(e){ return {}; } }
 function salvaVisto(k, h){ try{ const v = leggiVisto(); v[k] = h; localStorage.setItem(chiaveVisto(), JSON.stringify(v)); }catch(e){} }
 function aggiornaBannerNov(){
