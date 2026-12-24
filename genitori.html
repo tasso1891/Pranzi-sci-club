@@ -362,7 +362,7 @@ const accordion = [];
 // novità: si ricorda (su questo telefono) cosa ha già visto il genitore e si segnalano le sezioni cambiate dopo
 let novita = [], bannerNov = null, primaVisita = null;
 function impronta(x){ const j = JSON.stringify(x === undefined ? null : x); let h = 5381; for(let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + j.length; }
-function chiaveVisto(){ return "genitori_visto_" + (ctx ? ctx.token : ""); }
+function chiaveVisto(){ return "genitori_visto2_" + (ctx ? ctx.token : ""); }
 function leggiVisto(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto()) || "{}") || {}; }catch(e){ return {}; } }
 function salvaVisto(k, h){ try{ const v = leggiVisto(); v[k] = h; localStorage.setItem(chiaveVisto(), JSON.stringify(v)); }catch(e){} }
 function aggiornaBannerNov(){
@@ -517,7 +517,7 @@ function disegna(){
   } else {
     pGare.append(el("div", "card vuoto", t("cal_na")));
   }
-  sezione("🏁", t("sec_races"), pGare, null, ["gare", snapGare && snapGare.exists() ? snapGare.data() : null]).forEach(x=>frag.append(x));
+  sezione("🏁", t("sec_races"), pGare, null, ["gare", (function(){ const c = snapGare && snapGare.exists() ? snapGare.data() : null; return c ? [c.gare, c.pdf, c.pdfId, c.pdfNome] : null; })()]).forEach(x=>frag.append(x));
 
   // ORDINE DI PARTENZA e CLASSIFICHE (solo lettura)
   [["🚦", t("sec_start"), d.partenze || [], "partenza"], ["🏆", t("sec_class"), d.classifiche || [], "classifica"]].forEach(([ic, tit, lista, tipo])=>{
@@ -589,7 +589,7 @@ function disegna(){
     };
   }
   pObb.append(cO);
-  sezione("🎯", t("sec_goal"), pObb, alAprireObb, ["obiettivo", testo]).forEach(x=>frag.append(x));
+  sezione("🎯", t("sec_goal"), pObb, alAprireObb, ["obiettivo", String(testo).replace(/\s+/g, " ").trim()]).forEach(x=>frag.append(x));
 
   const ag = d.aggiornato ? new Date(d.aggiornato) : null;
   frag.append(el("div", "foot", ag ? t("upd", { d: ag.toLocaleDateString(LOC[lang], { day:"numeric", month:"long" }), h: ag.toLocaleTimeString(LOC[lang], { hour:"2-digit", minute:"2-digit" }) }) : ""));
