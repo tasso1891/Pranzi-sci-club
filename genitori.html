@@ -370,6 +370,8 @@ function stabile(x){
 function testoImpronta(x){ return JSON.stringify(stabile(x === undefined ? null : x)); }
 function impronta(x){ const j = testoImpronta(x); let h = 5381; for(let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + j.length; }
 const DBG = /[?&]dbg=1/.test(location.search); const dbgRighe = [];
+function leggiTok(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto() + "_t") || "{}") || {}; }catch(e){ return {}; } }
+function salvaTok(k, a){ try{ const v = leggiTok(); v[k] = a; localStorage.setItem(chiaveVisto() + "_t", JSON.stringify(v)); }catch(e){} }
 function leggiVistoJ(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto() + "_j") || "{}") || {}; }catch(e){ return {}; } }
 function salvaVistoJ(k, j){ try{ const v = leggiVistoJ(); v[k] = j; localStorage.setItem(chiaveVisto() + "_j", JSON.stringify(v)); }catch(e){} }
 function chiaveVisto(){ return "genitori_visto2_" + (ctx ? ctx.token : ""); }
@@ -388,9 +390,16 @@ function sezione(icona, titolo, pannello, alAprire, nov){
     const k = nov[0], dati = nov[1], h = impronta(dati), v = leggiVisto(), j = testoImpronta(dati);
     const mancante = dati === null || dati === undefined;   // dato non caricato (rete): non e' una novita'
     if(DBG) dbgRighe.push(k + " | salvato=" + v[k] + " | ora=" + h + (mancante ? " | MANCANTE" : "") + (v[k] !== undefined && v[k] !== h ? "\n   prima: " + String(leggiVistoJ()[k]).slice(0, 300) + "\n   ora:   " + j.slice(0, 300) : ""));
+    const tokNow = nov[2] || [], tokOld = leggiTok()[k];
     if(!mancante){
-      if(v[k] === undefined && primaVisita){ salvaVisto(k, h); salvaVistoJ(k, j); }
-      else if(v[k] !== h){ info = { k, h, j, titolo, visto:false }; novita.push(info); badge = el("span", "novita", t("new_badge")); }
+      if(v[k] === undefined && primaVisita){ salvaVisto(k, h); salvaVistoJ(k, j); salvaTok(k, tokNow); }
+      else if(v[k] !== h){
+        // novita' solo se qualcosa e' stato AGGIUNTO o modificato; se e' stato solo tolto si aggiorna in silenzio
+        const aggiunto = !Array.isArray(tokOld) || tokNow.some(x=>tokOld.indexOf(x) < 0);
+        if(aggiunto){ info = { k, h, j, tok: tokNow, titolo, visto:false }; novita.push(info); badge = el("span", "novita", t("new_badge")); }
+        else { salvaVisto(k, h); salvaVistoJ(k, j); salvaTok(k, tokNow); }
+      }
+      else if(!Array.isArray(tokOld)) salvaTok(k, tokNow);
     }
   }
   b.append(el("span", "ico", icona), el("b", "", titolo));
@@ -400,7 +409,7 @@ function sezione(icona, titolo, pannello, alAprire, nov){
   const chiudiTutti = ()=>accordion.forEach(x=>{ x.b.classList.remove("open"); x.p.classList.remove("open"); });
   const apri = ()=>{
     chiudiTutti(); b.classList.add("open"); pannello.classList.add("open"); apertoIdx = idx;
-    if(info && !info.visto){ info.visto = true; salvaVisto(info.k, info.h); salvaVistoJ(info.k, info.j); if(badge) badge.remove(); aggiornaBannerNov(); }
+    if(info && !info.visto){ info.visto = true; salvaVisto(info.k, info.h); salvaVistoJ(info.k, info.j); salvaTok(info.k, info.tok); if(badge) badge.remove(); aggiornaBannerNov(); }
     if(alAprire && !pannello.dataset.fatto){ pannello.dataset.fatto = "1"; alAprire(); }
   };
   b.addEventListener("click", ()=>{ if(pannello.classList.contains("open")){ chiudiTutti(); apertoIdx = -1; } else apri(); });
@@ -474,7 +483,7 @@ function disegna(){
   h3.addEventListener("click", ()=>{ const ap = r3.classList.toggle("aperto"); giorniAperti = ap; h3.setAttribute("aria-expanded", ap ? "true" : "false"); });
   r3.append(h3, l3);
   pPranzi.append(r3);
-  sezione("🍽️", t("sec_meals"), pPranzi, null, ["pranzi", [d.pagato, d.consumati, d.giorni, d.versamenti]]).forEach(x=>frag.append(x));
+  sezione("🍽️", t("sec_meals"), pPranzi, null, ["pranzi", [d.pagato, d.consumati, d.giorni, d.versamenti], [].concat((d.giorni||[]).map(x=>"g"+x), (d.versamenti||[]).map(testoImpronta))]).forEach(x=>frag.append(x));
 
   // ACCONTO GARE
   { const acc = Array.isArray(d.accGare) ? d.accGare : [], pAcc = el("div"), cA = el("div", "card");
@@ -483,7 +492,7 @@ function disegna(){
     if(!acc.length) cA.append(el("div", "vuoto", t("no_acc")));
     acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); cA.append(r); });
     pAcc.append(cA);
-    sezione("💳", t("sec_acc"), pAcc, null, ["acconto", d.accGare]).forEach(x=>frag.append(x)); }
+    sezione("💳", t("sec_acc"), pAcc, null, ["acconto", d.accGare, (Array.isArray(d.accGare) ? d.accGare : []).map(testoImpronta)]).forEach(x=>frag.append(x)); }
 
   // SKI ROOM: solo se l'allenatore l'ha reso visibile
   if(d.ski && Array.isArray(d.ski.voci)){
@@ -498,7 +507,7 @@ function disegna(){
       r.append(w, el("b", "", "€ " + v.eur)); cS.append(r);
     });
     pSki.append(cS);
-    sezione("🎿", t("sec_ski"), pSki, null, ["ski", d.ski]).forEach(x=>frag.append(x));
+    sezione("🎿", t("sec_ski"), pSki, null, ["ski", d.ski, ((d.ski && d.ski.voci) || []).map(testoImpronta)]).forEach(x=>frag.append(x));
   }
 
   // GARE
@@ -531,7 +540,7 @@ function disegna(){
   } else {
     pGare.append(el("div", "card vuoto", t("cal_na")));
   }
-  sezione("🏁", t("sec_races"), pGare, null, ["gare", (function(){ const c = snapGare && snapGare.exists() ? snapGare.data() : null; return c ? [c.gare, c.pdf, c.pdfId, c.pdfNome] : null; })()]).forEach(x=>frag.append(x));
+  sezione("🏁", t("sec_races"), pGare, null, ["gare", (function(){ const c = snapGare && snapGare.exists() ? snapGare.data() : null; return c ? [c.gare, c.pdf, c.pdfId, c.pdfNome] : null; })(), (function(){ const c = snapGare && snapGare.exists() ? snapGare.data() : null; return c ? [].concat((c.gare||[]).map(testoImpronta), [c.pdf, c.pdfId, c.pdfNome].filter(Boolean).map(x=>"p"+x)) : []; })()]).forEach(x=>frag.append(x));
 
   // ORDINE DI PARTENZA e CLASSIFICHE (solo lettura)
   [["🚦", t("sec_start"), d.partenze || [], "partenza"], ["🏆", t("sec_class"), d.classifiche || [], "classifica"]].forEach(([ic, tit, lista, tipo])=>{
@@ -558,7 +567,7 @@ function disegna(){
       if(it.pdf){ const b = el("button", "pdfbtn", t("open_pdf")); b.addEventListener("click", ()=>apriPdf(it)); c.append(b); }
       pn.append(c);
     });
-    sezione(ic, tit, pn, null, [tipo, lista]).forEach(x=>frag.append(x));
+    sezione(ic, tit, pn, null, [tipo, lista, lista.map(testoImpronta)]).forEach(x=>frag.append(x));
   });
 
   // NUMERI UTILI (solo lettura)
@@ -573,7 +582,7 @@ function disegna(){
       const wa = el("a", "btn", t("wa")); wa.href = "https://wa.me/" + String(p.w || "").replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener";
       c.append(tel, wa); pNum.append(c);
     });
-    sezione("📞", t("sec_num"), pNum, null, ["numeri", snapNum && snapNum.exists() ? (snapNum.data().staff || []).map(p=>[p.n, p.t, p.note || ""]) : null]).forEach(x=>frag.append(x)); }
+    sezione("📞", t("sec_num"), pNum, null, ["numeri", snapNum && snapNum.exists() ? (snapNum.data().staff || []).map(p=>[p.n, p.t, p.note || ""]) : null, (snapNum && snapNum.exists() ? (snapNum.data().staff || []) : []).map(p=>testoImpronta([p.n, p.t, p.note || ""]))]).forEach(x=>frag.append(x)); }
 
   // OBIETTIVO: scritto dall'allenatore in italiano; negli altri idiomi si traduce quando il genitore apre la sezione
   const pObb = el("div"), cO = el("div", "card");
@@ -603,7 +612,7 @@ function disegna(){
     };
   }
   pObb.append(cO);
-  sezione("🎯", t("sec_goal"), pObb, alAprireObb, ["obiettivo", String(testo).replace(/\s+/g, " ").trim()]).forEach(x=>frag.append(x));
+  sezione("🎯", t("sec_goal"), pObb, alAprireObb, ["obiettivo", String(testo).replace(/\s+/g, " ").trim(), String(testo).replace(/\s+/g, " ").trim() ? [String(testo).replace(/\s+/g, " ").trim()] : []]).forEach(x=>frag.append(x));
 
   const ag = d.aggiornato ? new Date(d.aggiornato) : null;
   frag.append(el("div", "foot", ag ? t("upd", { d: ag.toLocaleDateString(LOC[lang], { day:"numeric", month:"long" }), h: ag.toLocaleTimeString(LOC[lang], { hour:"2-digit", minute:"2-digit" }) }) : ""));
