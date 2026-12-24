@@ -559,7 +559,7 @@ function disegna(){
       const wa = el("a", "btn", t("wa")); wa.href = "https://wa.me/" + String(p.w || "").replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener";
       c.append(tel, wa); pNum.append(c);
     });
-    sezione("📞", t("sec_num"), pNum, null, ["numeri", snapNum && snapNum.exists() ? snapNum.data().staff : null]).forEach(x=>frag.append(x)); }
+    sezione("📞", t("sec_num"), pNum, null, ["numeri", snapNum && snapNum.exists() ? (snapNum.data().staff || []).map(p=>[p.n, p.t, p.note || ""]) : null]).forEach(x=>frag.append(x)); }
 
   // OBIETTIVO: scritto dall'allenatore in italiano; negli altri idiomi si traduce quando il genitore apre la sezione
   const pObb = el("div"), cO = el("div", "card");
