@@ -74,6 +74,8 @@
   .sem .sub{ opacity:.9; }
   .sem .semtxt{ display:inline-block; margin-top:10px; padding:6px 12px; border-radius:999px; background:rgba(255,255,255,.22); font-weight:800; font-size:14px; }
   .sem-ok{ background:var(--ok); } .sem-warn{ background:#E8820C; } .sem-bad{ background:var(--bad); }
+  .novita{ background:#E5484D; color:#fff; border-radius:999px; font-size:11px; font-weight:800; padding:3px 9px; margin-right:6px; flex:none; }
+  .novbanner{ background:#FFF1F0; border:1.5px solid #E5484D; color:#9B1C1C; border-radius:14px; padding:12px 14px; margin-bottom:12px; font-weight:700; font-size:14px; line-height:1.4; }
   .foot{ text-align:center; color:var(--soft); font-size:12px; margin:14px 0 24px; }
   .langs{ display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
   .langs button{ background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:999px; padding:6px 13px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
@@ -127,6 +129,7 @@ const T = {
     not_in:"Non presente in questo elenco.", bib:"Pettorale {n}", time:"tempo", pos:"{p}° · ",
     born:"nati nel {a}: {p}° su {n}", open_pdf:"📄 Apri il PDF",
     stDNF:"NON ARRIVATO", stDSQ:"SQUALIFICATO", stDNS:"NON PARTITO", gate:"porta {n}", male:"maschile", female:"femminile",
+    new_badge:"Novità", news_banner:"🔔 Novità: {l}. Tocca le sezioni con il bollino rosso.",
     sec_num:"Numeri utili", no_num:"Per ora non ci sono numeri.", call:"📞 Chiama", wa:"💬 WhatsApp",
     sec_goal:"Obiettivo", no_goal:"Per ora non è stato scritto nessun obiettivo.",
     upd:"Aggiornato il {d} alle {h}",
@@ -158,6 +161,7 @@ const T = {
     not_in:"Not in this list.", bib:"Bib {n}", time:"time", pos:"#{p} · ",
     born:"born in {a}: #{p} of {n}", open_pdf:"📄 Open the PDF",
     stDNF:"DID NOT FINISH", stDSQ:"DISQUALIFIED", stDNS:"DID NOT START", gate:"gate {n}", male:"male", female:"female",
+    new_badge:"New", news_banner:"🔔 What's new: {l}. Tap the sections with the red badge.",
     sec_num:"Useful numbers", no_num:"No numbers yet.", call:"📞 Call", wa:"💬 WhatsApp",
     sec_goal:"Goal", no_goal:"No goal has been written yet.",
     upd:"Updated on {d} at {h}",
@@ -189,6 +193,7 @@ const T = {
     not_in:"Absent de cette liste.", bib:"Dossard {n}", time:"temps", pos:"n° {p} · ",
     born:"nés en {a} : n° {p} sur {n}", open_pdf:"📄 Ouvrir le PDF",
     stDNF:"NON ARRIVÉ", stDSQ:"DISQUALIFIÉ", stDNS:"NON PARTANT", gate:"porte {n}", male:"masculin", female:"féminin",
+    new_badge:"Nouveau", news_banner:"🔔 Nouveautés : {l}. Touchez les sections avec la pastille rouge.",
     sec_num:"Numéros utiles", no_num:"Pas de numéros pour le moment.", call:"📞 Appeler", wa:"💬 WhatsApp",
     sec_goal:"Objectif", no_goal:"Aucun objectif n'a encore été écrit.",
     upd:"Mis à jour le {d} à {h}",
@@ -220,6 +225,7 @@ const T = {
     not_in:"Nicht in dieser Liste.", bib:"Startnummer {n}", time:"Zeit", pos:"Platz {p} · ",
     born:"Jahrgang {a}: Platz {p} von {n}", open_pdf:"📄 PDF öffnen",
     stDNF:"NICHT IM ZIEL", stDSQ:"DISQUALIFIZIERT", stDNS:"NICHT GESTARTET", gate:"Tor {n}", male:"männlich", female:"weiblich",
+    new_badge:"Neu", news_banner:"🔔 Neuigkeiten: {l}. Tippen Sie auf die Bereiche mit dem roten Punkt.",
     sec_num:"Wichtige Nummern", no_num:"Noch keine Nummern.", call:"📞 Anrufen", wa:"💬 WhatsApp",
     sec_goal:"Ziel", no_goal:"Es wurde noch kein Ziel eingetragen.",
     upd:"Aktualisiert am {d} um {h}",
@@ -353,13 +359,34 @@ function errore(chiave){ erroreCorrente = chiave; out.replaceChildren(el("div", 
 
 // pulsante + pannello: aprendone uno si chiudono gli altri (e ricorda quale era aperto se si cambia lingua)
 const accordion = [];
-function sezione(icona, titolo, pannello, alAprire){
+// novità: si ricorda (su questo telefono) cosa ha già visto il genitore e si segnalano le sezioni cambiate dopo
+let novita = [], bannerNov = null, primaVisita = null;
+function impronta(x){ const j = JSON.stringify(x === undefined ? null : x); let h = 5381; for(let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + j.length; }
+function chiaveVisto(){ return "genitori_visto_" + (ctx ? ctx.token : ""); }
+function leggiVisto(){ try{ return JSON.parse(localStorage.getItem(chiaveVisto()) || "{}") || {}; }catch(e){ return {}; } }
+function salvaVisto(k, h){ try{ const v = leggiVisto(); v[k] = h; localStorage.setItem(chiaveVisto(), JSON.stringify(v)); }catch(e){} }
+function aggiornaBannerNov(){
+  if(!bannerNov) return;
+  const da = novita.filter(x=>!x.visto);
+  bannerNov.style.display = da.length ? "" : "none";
+  bannerNov.textContent = da.length ? t("news_banner", { l: da.map(x=>x.titolo).join(", ") }) : "";
+}
+function sezione(icona, titolo, pannello, alAprire, nov){
   const b = el("button", "acc"), idx = accordion.length;
-  b.append(el("span", "ico", icona), el("b", "", titolo), el("span", "chev", "⌄"));
+  let info = null, badge = null;
+  if(nov){
+    const k = nov[0], h = impronta(nov[1]), v = leggiVisto();
+    if(v[k] === undefined && primaVisita) salvaVisto(k, h);
+    else if(v[k] !== h){ info = { k, h, titolo, visto:false }; novita.push(info); badge = el("span", "novita", t("new_badge")); }
+  }
+  b.append(el("span", "ico", icona), el("b", "", titolo));
+  if(badge) b.append(badge);
+  b.append(el("span", "chev", "⌄"));
   pannello.classList.add("panel");
   const chiudiTutti = ()=>accordion.forEach(x=>{ x.b.classList.remove("open"); x.p.classList.remove("open"); });
   const apri = ()=>{
     chiudiTutti(); b.classList.add("open"); pannello.classList.add("open"); apertoIdx = idx;
+    if(info && !info.visto){ info.visto = true; salvaVisto(info.k, info.h); if(badge) badge.remove(); aggiornaBannerNov(); }
     if(alAprire && !pannello.dataset.fatto){ pannello.dataset.fatto = "1"; alAprire(); }
   };
   b.addEventListener("click", ()=>{ if(pannello.classList.contains("open")){ chiudiTutti(); apertoIdx = -1; } else apri(); });
@@ -374,7 +401,8 @@ function motivo(m){ return String(m).replace(/^porta\s+(\d+)/i, (x, n)=>t("gate"
 
 // ---------- disegno della pagina ----------
 function disegna(){
-  accordion.length = 0; renderGen++;
+  accordion.length = 0; renderGen++; novita = [];
+  if(primaVisita === null) primaVisita = localStorage.getItem(chiaveVisto()) === null;
   const gen = renderGen, d = ctx.d, snapGare = ctx.snapGare, snapNum = ctx.snapNum, token = ctx.token;
   const frag = document.createDocumentFragment();
 
@@ -409,6 +437,7 @@ function disegna(){
   const c0 = el("div", "card sem sem-" + sem);
   c0.append(el("div", "name", d.nome), el("div", "sub", t("season", { s: d.stagione })), el("div", "semtxt", semTxt));
   frag.append(c0);
+  bannerNov = el("div", "novbanner"); bannerNov.style.display = "none";
 
   // PRANZI
   const pPranzi = el("div");
@@ -431,7 +460,7 @@ function disegna(){
   h3.addEventListener("click", ()=>{ const ap = r3.classList.toggle("aperto"); giorniAperti = ap; h3.setAttribute("aria-expanded", ap ? "true" : "false"); });
   r3.append(h3, l3);
   pPranzi.append(r3);
-  sezione("🍽️", t("sec_meals"), pPranzi).forEach(x=>frag.append(x));
+  sezione("🍽️", t("sec_meals"), pPranzi, null, ["pranzi", [d.pagato, d.consumati, d.giorni, d.versamenti]]).forEach(x=>frag.append(x));
 
   // ACCONTO GARE
   { const acc = Array.isArray(d.accGare) ? d.accGare : [], pAcc = el("div"), cA = el("div", "card");
@@ -440,7 +469,7 @@ function disegna(){
     if(!acc.length) cA.append(el("div", "vuoto", t("no_acc")));
     acc.forEach(v=>{ const r = el("div", "row"); r.append(el("span", "", data(v.d)), el("b", "", "€ " + v.eur)); cA.append(r); });
     pAcc.append(cA);
-    sezione("💳", t("sec_acc"), pAcc).forEach(x=>frag.append(x)); }
+    sezione("💳", t("sec_acc"), pAcc, null, ["acconto", d.accGare]).forEach(x=>frag.append(x)); }
 
   // SKI ROOM: solo se l'allenatore l'ha reso visibile
   if(d.ski && Array.isArray(d.ski.voci)){
@@ -455,7 +484,7 @@ function disegna(){
       r.append(w, el("b", "", "€ " + v.eur)); cS.append(r);
     });
     pSki.append(cS);
-    sezione("🎿", t("sec_ski"), pSki).forEach(x=>frag.append(x));
+    sezione("🎿", t("sec_ski"), pSki, null, ["ski", d.ski]).forEach(x=>frag.append(x));
   }
 
   // GARE
@@ -488,7 +517,7 @@ function disegna(){
   } else {
     pGare.append(el("div", "card vuoto", t("cal_na")));
   }
-  sezione("🏁", t("sec_races"), pGare).forEach(x=>frag.append(x));
+  sezione("🏁", t("sec_races"), pGare, null, ["gare", snapGare && snapGare.exists() ? snapGare.data() : null]).forEach(x=>frag.append(x));
 
   // ORDINE DI PARTENZA e CLASSIFICHE (solo lettura)
   [["🚦", t("sec_start"), d.partenze || [], "partenza"], ["🏆", t("sec_class"), d.classifiche || [], "classifica"]].forEach(([ic, tit, lista, tipo])=>{
@@ -515,7 +544,7 @@ function disegna(){
       if(it.pdf){ const b = el("button", "pdfbtn", t("open_pdf")); b.addEventListener("click", ()=>apriPdf(it)); c.append(b); }
       pn.append(c);
     });
-    sezione(ic, tit, pn).forEach(x=>frag.append(x));
+    sezione(ic, tit, pn, null, [tipo, lista]).forEach(x=>frag.append(x));
   });
 
   // NUMERI UTILI (solo lettura)
@@ -530,7 +559,7 @@ function disegna(){
       const wa = el("a", "btn", t("wa")); wa.href = "https://wa.me/" + String(p.w || "").replace(/\D/g, ""); wa.target = "_blank"; wa.rel = "noopener";
       c.append(tel, wa); pNum.append(c);
     });
-    sezione("📞", t("sec_num"), pNum).forEach(x=>frag.append(x)); }
+    sezione("📞", t("sec_num"), pNum, null, ["numeri", snapNum && snapNum.exists() ? snapNum.data().staff : null]).forEach(x=>frag.append(x)); }
 
   // OBIETTIVO: scritto dall'allenatore in italiano; negli altri idiomi si traduce quando il genitore apre la sezione
   const pObb = el("div"), cO = el("div", "card");
@@ -560,10 +589,11 @@ function disegna(){
     };
   }
   pObb.append(cO);
-  sezione("🎯", t("sec_goal"), pObb, alAprireObb).forEach(x=>frag.append(x));
+  sezione("🎯", t("sec_goal"), pObb, alAprireObb, ["obiettivo", testo]).forEach(x=>frag.append(x));
 
   const ag = d.aggiornato ? new Date(d.aggiornato) : null;
   frag.append(el("div", "foot", ag ? t("upd", { d: ag.toLocaleDateString(LOC[lang], { day:"numeric", month:"long" }), h: ag.toLocaleTimeString(LOC[lang], { hour:"2-digit", minute:"2-digit" }) }) : ""));
+  frag.insertBefore(bannerNov, c0); aggiornaBannerNov();
   out.replaceChildren(frag);
   if(apertoIdx >= 0 && accordion[apertoIdx]) accordion[apertoIdx].apri();
 }
