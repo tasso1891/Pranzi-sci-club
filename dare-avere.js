@@ -306,8 +306,14 @@ function addebitaSci(voci, ski, st, by, t, id){
   if(vuole) r = r.concat([{ id, st, a:ski.a, lato:"dare", altro:"", lid:"", d:ski.dal || String(t).slice(0, 10), desc, eur:prezzo, by, t, del:false, sci:ski.id }]);
   return r;
 }
-// sci rientrato (o tolto dall'elenco): l'addebito resta sul conto e non si muove più
-function chiudiAddebitoSci(voci, id){ return (voci || []).map(v => v.sci === id ? Object.assign({}, v, { sci:"", sciDa:id }) : v); }
+// sci rientrato o tolto dall'elenco: l'addebito del noleggio sul conto dell'atleta viene eliminato (resta nel registro modifiche)
+function eliminaAddebitoSci(voci, id, by, t){ return (voci || []).map(v => v.sci === id && !v.del ? Object.assign({}, v, { del:true, delBy:by, delT:t, sci:"", sciDa:id }) : v); }
+// voce di noleggio eliminata dal conto: stacca il legame con lo sci (la voce resta nel cestino, senza più collegamento)
+function scollegaVoceSci(voci, idVoce){ return (voci || []).map(v => v.id === idVoce ? Object.assign({}, v, { sci:"", sciDa:v.sci || v.sciDa || "" }) : v); }
+// ...e lo sci torna libero, ma solo se è ancora assegnato a quell'atleta
+function liberaSciDaVoce(skis, skiId, atleta, by, t){
+  return (skis || []).map(x => x.id !== skiId || x.a !== atleta ? x : Object.assign({}, x, { a:"", dal:"", storia:(x.storia || []).concat([{ a:x.a, dal:x.dal || "", al:String(t).slice(0, 10) }]).slice(-30), mod:{ by, t } }));
+}
 function eliminaSci(items, id){ return (items || []).filter(x => x.id !== id); }
 // ----- riporto dei saldi dalla stagione precedente: per ogni conto una voce «Riporto stagione …» nella stagione nuova -----
 function pianoRiporto(prec, voci, prezzo, nuovi, esterni, stPrec, stNuova, opz, idGen, oggiStr, by, t){
@@ -356,6 +362,13 @@ async function cScrivi(fn, ev){
   await runTransaction(db, async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []), log: aggiungiLog(dati.log, ev) }));
+  });
+}
+async function cScriviConSci(fnVoci, fnSci, ev){
+  await runTransaction(db, async tx => {
+    const c = await tx.get(REF_C), s = await tx.get(REF_S), dc = c.exists() ? c.data() : {}, ds = s.exists() ? s.data() : {};
+    tx.set(REF_C, Object.assign({}, dc, { items: fnVoci(dc.items || []), log: aggiungiLog(dc.log, ev) }));
+    tx.set(REF_S, Object.assign({}, ds, { items: fnSci(ds.items || []) }));
   });
 }
 async function sScrivi(fn, ev, fnVoci){
@@ -652,6 +665,14 @@ function cModifica(id){
 async function cCancella(id, flag){
   const by = nomeOp() || "?", t = new Date().toISOString();
   const x = cVoci.find(y => y.id === id) || {};
+  if(flag && x.sci){   // addebito di un noleggio sci: eliminarlo libera anche lo sci
+    const sk = sItems.find(y => y.id === x.sci), nomeSk = sk ? sk.nome : "Sci";
+    try{ await cScriviConSci(c => scollegaVoceSci(segnaCancellata(c, id, true, by, t), id), s => liberaSciDaVoce(s, x.sci, x.a, by, t),
+      [{ t, by, az:"elimina", a:x.a || cSel, a2:"", chi:nomeCompleto(atletaDa(x.a || cSel) || {}), txt:testoVoce(x) },
+       { t, by, az:"sci<", a:x.a || "", chi:nomeSci(x.a), txt:nomeSk + " liberato (addebito eliminato dal conto)" }]); }
+    catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
+    return;
+  }
   try{ await cScrivi(c => segnaCancellata(c, id, flag, by, t), [{ t, by, az:flag ? "elimina" : "ripristina", a:x.a || cSel, a2:x.altro || "", chi:nomeCompleto(atletaDa(x.a || cSel) || {}), txt:testoVoce(x) }]); }catch(e){ $("cvErr").textContent = "Operazione non riuscita: controlla la connessione."; }
 }
 async function cAggiungiEsterno(){
@@ -812,7 +833,7 @@ function sClick(e){
       (v, sn) => addebitaSci(v, sn.find(y => y.id === id), st, by, t, nuovoId())); return;
   }
   if((b = g("s-rit"))){ const id = b.dataset.sRit, x = sItems.find(y => y.id === id) || {};
-    sAzione(c => restituisciSci(c, id, by, t), [{ t, by, az:"sci<", a:x.a || "", chi:nomeSci(x.a), txt:(x.nome || "Sci") + " rientrato" }], v => chiudiAddebitoSci(v, id)); return; }
+    sAzione(c => restituisciSci(c, id, by, t), [{ t, by, az:"sci<", a:x.a || "", chi:nomeSci(x.a), txt:(x.nome || "Sci") + " rientrato" + (x.prezzo ? " · addebito eliminato dal conto" : "") }], v => eliminaAddebitoSci(v, id, by, t)); return; }
   if((b = g("s-mod"))){ sAssegnaId = null; sEditId = sEditId === b.dataset.sMod ? null : b.dataset.sMod; sDisegna(); return; }
   if((b = g("s-save"))){
     const nome = $("sEdNome").value.replace(/\s+/g, " ").trim(), note = $("sEdNote").value.trim(), prezzo = importo($("sEdPrezzo").value), id = b.dataset.sSave;
@@ -825,7 +846,7 @@ function sClick(e){
   if((b = g("s-del"))){
     const id = b.dataset.sDel;
     if(sDelId === id){ clearTimeout(sDelTimer); sDelId = null; const x = sItems.find(y => y.id === id) || {};
-      sAzione(c => eliminaSci(c, id), [{ t, by, az:"sci-", a:x.a || "", chi:"Affitto sci", txt:(x.nome || "Sci") + (x.a ? " (era noleggiato a " + nomeSci(x.a) + ")" : "") }], v => chiudiAddebitoSci(v, id)); }
+      sAzione(c => eliminaSci(c, id), [{ t, by, az:"sci-", a:x.a || "", chi:"Affitto sci", txt:(x.nome || "Sci") + (x.a ? " (era noleggiato a " + nomeSci(x.a) + ")" : "") + (x.a && x.prezzo ? " · addebito eliminato dal conto" : "") }], v => eliminaAddebitoSci(v, id, by, t)); }
     else { sDelId = id; sDisegna(); clearTimeout(sDelTimer); sDelTimer = setTimeout(() => { sDelId = null; sDisegna(); }, 3500); }
   }
 }
@@ -922,7 +943,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 21 dic (con Riporto saldi)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 24 dic (sci e addebito collegati)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
