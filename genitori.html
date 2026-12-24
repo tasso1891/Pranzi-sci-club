@@ -621,6 +621,7 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
     var forza = /[?&]natale=1/.test(location.search);
     if(!periodo && !forza) return;
     var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='170' height='100' viewBox='0 0 170 100'><g opacity='.42'><g stroke='#fff' stroke-width='2' stroke-linecap='round' fill='none'><path d='M25 14v24M13 26h24M17 18l16 16M33 18l-16 16'/><path d='M130 60v18M121 69h18M124 63l12 12M136 63l-12 12'/></g><polygon points='85,14 99,38 71,38' fill='#7BE0A0'/><polygon points='85,28 103,54 67,54' fill='#7BE0A0'/><rect x='82' y='54' width='6' height='7' fill='#E8B87A'/><circle cx='85' cy='13' r='3' fill='#FFD84D'/><polygon points='150,10 153,18 162,18 155,23 158,32 150,27 142,32 145,23 138,18 147,18' fill='#FFD84D'/><rect x='30' y='66' width='26' height='20' rx='2' fill='#fff'/><rect x='40' y='66' width='6' height='20' fill='#FFD84D'/><rect x='30' y='74' width='26' height='5' fill='#FFD84D'/><circle cx='110' cy='20' r='2.5' fill='#fff'/><circle cx='60' cy='92' r='2.5' fill='#fff'/><circle cx='160' cy='88' r='2.5' fill='#fff'/><circle cx='8' cy='70' r='2.5' fill='#fff'/><circle cx='105' cy='84' r='2.5' fill='#fff'/></g></svg>");
+    var SN = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='44' height='16' viewBox='0 0 44 16'><path d='M0 3 Q6 0 12 2 Q18 -1 24 2 Q31 0 36 2 Q40 0 44 3 V8 Q41 15 37 8 Q33 13 29 8 Q25 16 20 8 Q16 12 12 8 Q8 15 4 8 Q2 11 0 8 Z' fill='#fff' stroke='#C9DBF5' stroke-width='1'/></svg>");
     var css = document.createElement("style");
     css.textContent =
       ".top{ background:#C8102E url(\""+ BG +"\") !important; background-size:170px 100px !important; position:relative; overflow:hidden; }"
@@ -632,7 +633,10 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
      +"#natNeve i{ position:absolute; top:-24px; color:#fff; text-shadow:0 0 3px rgba(60,90,160,.55); font-style:normal; animation:natCade linear infinite; }"
      +"@keyframes natCade{ to{ transform:translateY(112vh) translateX(var(--dx)); } }"
      +"@media(prefers-reduced-motion:reduce){ #natNeve{ display:none; } }"
-     +".card{ border-top:3px solid #B3202F; }";
+     +".card{ border-top:3px solid #B3202F; }"
+     +".acc,.frat button{ position:relative; overflow:visible; }"
+     +".acc::before,.frat button::before{ content:\"\"; position:absolute; left:8px; right:8px; top:-9px; height:16px; background:url(\""+ SN +"\") repeat-x; background-size:44px 16px; pointer-events:none; filter:drop-shadow(0 1px 1px rgba(60,90,160,.3)); }"
+     +".acc::after,.frat button::after{ content:\"\"; position:absolute; left:-2px; top:-7px; width:26px; height:13px; background:#fff; border-radius:13px 13px 3px 3px; box-shadow:0 1px 2px rgba(60,90,160,.3); pointer-events:none; }";
     document.head.appendChild(css);
     var testi = { it:"🎅 Buone feste da tutto lo Sci Club Limone! 🎁", en:"🎅 Happy holidays from everyone at Sci Club Limone! 🎁", fr:"🎅 Joyeuses fêtes de la part de tout le Sci Club Limone ! 🎁", de:"🎅 Frohe Festtage vom ganzen Sci Club Limone! 🎁" };
     var ban = document.createElement("div"); ban.id = "natBan";
