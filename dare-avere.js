@@ -481,6 +481,38 @@ async function copiaTesto(txt){
   if(!ok){ try{ const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "position:fixed; opacity:0;"; document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); ta.remove(); }catch(e){} }
   return ok;
 }
+// ----- backup e ripristino di conti atleti + sci a noleggio (stesso formato del file allegato alla mail della domenica) -----
+function bkTesto(){
+  return JSON.stringify({ tipo:"dare-avere-backup", v:1, t:new Date().toISOString(), conti:{ items:cVoci, esterni:cEsterni, log:cLog }, sci:{ items:sItems } }, null, 1);
+}
+function bkMsg(t){ $("cvBkMsg").textContent = t; }
+async function bkCopia(){ const ok = await copiaTesto(bkTesto()); bkMsg(ok ? "Backup copiato: incollalo in una nota o in un messaggio a te stesso." : "Copia non riuscita: usa «Scarica file»."); }
+function bkFile(){
+  try{
+    const a = document.createElement("a"), g = new Date().toISOString().slice(0, 10);
+    a.href = URL.createObjectURL(new Blob([bkTesto()], { type:"application/json" })); a.download = "backup-dare-avere-" + g + ".json";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    bkMsg("File scaricato.");
+  }catch(e){ bkMsg("Download non riuscito: usa «Copia backup»."); }
+}
+async function bkRipristina(){
+  let b; try{ b = JSON.parse($("cvBkTxt").value.trim()); }catch(e){ bkMsg("Testo non valido: incolla tutto il backup, dall'inizio alla fine."); return; }
+  if(!b || b.tipo !== "dare-avere-backup" || !b.conti || !Array.isArray(b.conti.items) || !b.sci || !Array.isArray(b.sci.items)){ bkMsg("Questo non sembra un backup di Dare/Avere."); return; }
+  const nEst = Array.isArray(b.conti.esterni) ? b.conti.esterni.length : 0, quando = b.t ? new Date(b.t).toLocaleString("it-IT") : "data sconosciuta";
+  if(!confirm("Ripristino il backup del " + quando + ": " + b.conti.items.length + " voci, " + nEst + " esterni, " + b.sci.items.length + " sci.\n\nI dati attuali di Dare/Avere e degli sci vengono SOSTITUITI. Prima ti copio un backup di quelli di adesso. Continuo?")) return;
+  try{ await copiaTesto(bkTesto()); }catch(e){}
+  const by = nomeOp() || "?", t = new Date().toISOString();
+  try{
+    await runTransaction(db, async tx => {
+      const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
+      const log = aggiungiLog(Array.isArray(b.conti.log) ? b.conti.log : [], [{ t, by, az:"backup", a:"", chi:"Tutti gli atleti", txt:"Ripristinato il backup del " + quando }]);
+      tx.set(REF_C, Object.assign({}, dati, b.conti, { items:b.conti.items, esterni:Array.isArray(b.conti.esterni) ? b.conti.esterni : [], log }));
+      tx.set(REF_S, Object.assign({}, b.sci, { items:b.sci.items }));
+    });
+    $("cvBkTxt").value = "";
+    bkMsg("Backup ripristinato. (Il testo dei dati di prima è nella clipboard, se serve tornare indietro.)");
+  }catch(e){ bkMsg("Ripristino non riuscito: controlla la connessione. Nulla è stato cambiato."); }
+}
 async function copiaElenco(){
   const ok = await copiaTesto(csv(items.filter(x => !x.del)));
   $("daErr").textContent = ok ? "Elenco copiato: incollalo in Excel o in una nota (colonne separate da ;)." : "Copia non riuscita.";
@@ -601,7 +633,7 @@ function cSvuotaForm(){
   $("cvDesc").value = ""; $("cvImp").value = ""; $("cvData").value = oggi(); $("cvLink").value = ""; $("cvErr").textContent = "";
   cDisegnaControlli();
 }
-const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"], "sci+":["⛷", "Sci aggiunti"], "sci>":["🔴", "Sci assegnato"], "sci<":["⚪", "Sci rientrato"], "sci~":["⛷", "Sci modificato"], "sci-":["⛷", "Sci eliminato"], riporto:["↪️", "Riporto saldi"] };
+const AZ_LOG = { nuova:["➕", "Aggiunta"], modifica:["✏️", "Modificata"], elimina:["🗑", "Cancellata"], ripristina:["♻️", "Ripristinata"], "esterno+":["👤", "Esterno aggiunto"], "esterno-":["👤", "Esterno tolto"], "sci+":["⛷", "Sci aggiunti"], "sci>":["🔴", "Sci assegnato"], "sci<":["⚪", "Sci rientrato"], "sci~":["⛷", "Sci modificato"], "sci-":["⛷", "Sci eliminato"], riporto:["↪️", "Riporto saldi"], backup:["♻️", "Backup ripristinato"] };
 function cDisegnaLog(){
   const lista = logCompleto(cLog, cVoci, cLogFiltro);
   const quando = t => { const d = new Date(t); return isNaN(d) ? "" : d.toLocaleString("it-IT", { day:"2-digit", month:"2-digit", year:"2-digit", hour:"2-digit", minute:"2-digit" }); };
@@ -943,7 +975,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 24 dic (sci e addebito collegati)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 24 dic (backup)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
@@ -957,6 +989,14 @@ function creaUI(){
     + '<button id="cvImpCheck" class="bk-btn sec" style="margin:0 0 6px;">Controlla</button>'
     + '<div id="cvImpOut"></div>'
     + '<button id="cvImpGo" class="bk-btn" style="display:none; margin-top:8px;">Importa ora</button></div>'
+    + '<button id="cvBkBtn" class="bk-btn sec">💾 Backup e ripristino</button>'
+    + '<div id="cvBkBox" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
+    + '<div style="font-size:13px; line-height:1.5; color:var(--ink-soft);">Copia di sicurezza di tutti i conti (voci, esterni, registro modifiche) e degli sci a noleggio. Ogni domenica arriva anche per mail, come file allegato. Incolla qui sotto il testo di un backup per rimettere i dati com\'erano.</div>'
+    + '<button id="cvBkCopia" class="bk-btn" style="margin-top:8px;">📋 Copia backup</button>'
+    + '<button id="cvBkFile" class="bk-btn sec" style="margin-top:6px;">⬇️ Scarica file</button>'
+    + '<textarea id="cvBkTxt" placeholder="Per ripristinare: incolla qui il testo del backup" style="width:100%; min-height:90px; margin-top:8px; padding:10px; border-radius:12px; border:1px solid var(--border); font-size:12px; box-sizing:border-box;"></textarea>'
+    + '<button id="cvBkRip" class="bk-btn sec" style="margin-top:6px;">♻️ Ripristina da questo testo</button>'
+    + '<div id="cvBkMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); margin-top:6px; line-height:1.4;"></div></div>'
     + '<button id="cvRipBtn" class="bk-btn sec">↪️ Riporta i saldi dalla stagione precedente</button>'
     + '<div id="cvRipBox" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin:0 0 12px;">'
     + '<div style="font-size:13px; line-height:1.5; color:var(--ink-soft);">Per ogni atleta crea nella stagione nuova una voce «Riporto stagione …» con il saldo finale della stagione scorsa (Dare se ci deve dei soldi, Avere se ha un credito). Non cambia niente nella stagione vecchia.</div>'
@@ -1019,6 +1059,8 @@ function creaUI(){
   $("cvImpAcc").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpEst").addEventListener("change", () => { if($("cvImpTxt").value.trim()) impControlla(); });
   $("cvImpGo").addEventListener("click", impEsegui);
+  $("cvBkBtn").addEventListener("click", () => { const b = $("cvBkBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
+  $("cvBkCopia").addEventListener("click", bkCopia); $("cvBkFile").addEventListener("click", bkFile); $("cvBkRip").addEventListener("click", bkRipristina);
   $("cvRipBtn").addEventListener("click", () => { const b = $("cvRipBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
   $("cvRipCheck").addEventListener("click", ripCalcola);
   $("cvRipEst").addEventListener("change", () => { if(ripPiano) ripCalcola(); });

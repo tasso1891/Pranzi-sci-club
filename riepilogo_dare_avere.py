@@ -11,7 +11,7 @@ PREZZO = 13   # euro a pasto, come nell'app
 TZ = ZoneInfo("Europe/Rome")
 AZIONI = {"nuova": "Aggiunta", "modifica": "Modificata", "elimina": "Cancellata", "ripristina": "Ripristinata",
           "esterno+": "Esterno aggiunto", "esterno-": "Esterno tolto",
-          "sci+": "Sci aggiunti", "sci>": "Sci assegnato", "sci<": "Sci rientrato", "sci~": "Sci modificato", "sci-": "Sci eliminato", "riporto": "Riporto saldi"}
+          "sci+": "Sci aggiunti", "sci>": "Sci assegnato", "sci<": "Sci rientrato", "sci~": "Sci modificato", "sci-": "Sci eliminato", "riporto": "Riporto saldi", "backup": "Backup ripristinato"}
 
 
 def http(url, data=None, headers=None, ammetti_404=False):
@@ -49,6 +49,18 @@ def scarica():
                None, {"Authorization": "Bearer " + tok}, ammetti_404=True)
     dati = decodifica({"mapValue": {"fields": (doc or {}).get("fields", {})}}) if doc else {}
     return tok, dati
+
+
+def scarica_sci(tok):
+    doc = http("https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/pranzi/affitto-sci" % PROJECT,
+               None, {"Authorization": "Bearer " + tok}, ammetti_404=True)
+    return decodifica({"mapValue": {"fields": (doc or {}).get("fields", {})}}) if doc else {}
+
+
+def backup_json(dati, sci):
+    # stesso formato del pulsante «Backup» dell'app: si può rimettere con «Ripristina da backup»
+    return json.dumps({"tipo": "dare-avere-backup", "v": 1, "t": datetime.datetime.now(TZ).isoformat(timespec="seconds"),
+                       "conti": dict(dati, items=dati.get("items") or [], esterni=dati.get("esterni") or [], log=dati.get("log") or []), "sci": dict(sci, items=sci.get("items") or [])}, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 def scarica_stato(tok):
@@ -232,19 +244,21 @@ def main():
     tok, dati = scarica()
     log = [x for x in (dati.get("log") or []) if isinstance(x, dict)]
     mod = modifiche_del_giorno(log, giorno)
-    if not mod:
+    domenica = giorno.weekday() == 6
+    if not mod and not domenica:
         print("Nessuna modifica oggi: nessuna mail."); return
-    testo = corpo(mod, giorno) + "\n\nIn allegato l'Excel con i saldi aggiornati di tutti gli atleti."
+    testo = (corpo(mod, giorno) if mod else "Nessuna modifica oggi: ti mando comunque la copia di sicurezza settimanale.") + "\n\nIn allegato l'Excel con i saldi aggiornati di tutti gli atleti e il file di backup (.json): conservalo, serve per «Ripristina da backup» nell'app."
     xlsx = costruisci_excel(conti(scarica_stato(tok), dati), mod, log)
     if os.environ.get("SOLO_FILE"):
         open("dare-avere-%s.xlsx" % giorno, "wb").write(xlsx); print(testo); return
     m = EmailMessage()
-    m["Subject"] = "Dare/Avere – %d modifiche del %s" % (len(mod), giorno.strftime("%d/%m/%Y"))
+    m["Subject"] = ("Dare/Avere – %d modifiche del %s" % (len(mod), giorno.strftime("%d/%m/%Y"))) if mod else "Dare/Avere – backup settimanale del %s" % giorno.strftime("%d/%m/%Y")
     # destinatari: se c'è il segreto MAIL_DARE_AVERE (più indirizzi separati da virgola) usa quello, altrimenti MAIL_A
     dest = [x.strip() for x in (os.environ.get("MAIL_DARE_AVERE") or os.environ["MAIL_A"]).replace(";", ",").split(",") if x.strip()]
     m["From"] = os.environ["GMAIL_USER"]; m["To"] = ", ".join(dest)
     m.set_content(testo)
     m.add_attachment(xlsx, maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename="dare-avere-%s.xlsx" % giorno)
+    m.add_attachment(backup_json(dati, scarica_sci(tok)), maintype="application", subtype="json", filename="backup-dare-avere-%s.json" % giorno)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as s:
         s.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"]); s.send_message(m)
     print("Mail inviata a", m["To"])
