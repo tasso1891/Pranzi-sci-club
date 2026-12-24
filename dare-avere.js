@@ -1060,6 +1060,13 @@ function avvia(){
     () => { if($("sErr")) $("sErr").textContent = "Non riesco a leggere gli sci: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere il documento pranzi/affitto-sci."; });
   mostraSezione("atleti");
 }
+window.dareAvereOk = () => puoVedere();
+window.dareAvereApri = (sez, q) => {
+  if(!puoVedere()) return false;
+  apri();
+  if(codiceOk() && sez === "sci"){ sCerca = q || ""; mostraSezione("sci"); const i = $("sCerca"); if(i) i.value = sCerca; }
+  return true;
+};
 function apri(){
   if(!puoVedere()) return;
   aperta = true; $("daOverlay").style.display = "block";
@@ -1116,7 +1123,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (estratto conto PDF)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (estratto conto PDF, ricerca)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'

@@ -14,11 +14,11 @@ AZIONI = {"nuova": "Aggiunta", "modifica": "Modificata", "elimina": "Cancellata"
           "sci+": "Sci aggiunti", "sci>": "Sci assegnato", "sci<": "Sci rientrato", "sci~": "Sci modificato", "sci-": "Sci eliminato", "riporto": "Riporto saldi", "backup": "Backup ripristinato"}
 
 
-def http(url, data=None, headers=None, ammetti_404=False):
+def http(url, data=None, headers=None, ammetti_404=False, metodo=None):
     h = dict(headers or {})
     if os.environ.get("SITE_URL"):
         h["Referer"] = os.environ["SITE_URL"]
-    req = urllib.request.Request(url, data=data, headers=h)
+    req = urllib.request.Request(url, data=data, headers=h, method=metodo)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read().decode())
@@ -49,6 +49,18 @@ def scarica():
                None, {"Authorization": "Bearer " + tok}, ammetti_404=True)
     dati = decodifica({"mapValue": {"fields": (doc or {}).get("fields", {})}}) if doc else {}
     return tok, dati
+
+
+def segna_esecuzione(tok, esito, modifiche=0, destinatari=0, backup=False):
+    # scrive nel documento dei conti SOLO il campo «mail» (maschera): l'app lo mostra in «🩺 Stato». Se fallisce, la mail non ne risente.
+    try:
+        campi = {"t": {"stringValue": datetime.datetime.now(TZ).isoformat(timespec="seconds")}, "esito": {"stringValue": esito},
+                 "modifiche": {"integerValue": str(modifiche)}, "destinatari": {"integerValue": str(destinatari)}, "backup": {"booleanValue": bool(backup)}}
+        body = json.dumps({"fields": {"mail": {"mapValue": {"fields": campi}}}}).encode()
+        http("https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/pranzi/conti-atleti?updateMask.fieldPaths=mail" % PROJECT,
+             body, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, metodo="PATCH")
+    except BaseException as e:
+        print("Stato non registrato:", e)
 
 
 def scarica_sci(tok):
@@ -246,7 +258,7 @@ def main():
     mod = modifiche_del_giorno(log, giorno)
     domenica = giorno.weekday() == 6
     if not mod and not domenica:
-        print("Nessuna modifica oggi: nessuna mail."); return
+        segna_esecuzione(tok, "controllo fatto: nessuna modifica oggi, nessuna mail"); print("Nessuna modifica oggi: nessuna mail."); return
     testo = (corpo(mod, giorno) if mod else "Nessuna modifica oggi: ti mando comunque la copia di sicurezza settimanale.") + "\n\nIn allegato l'Excel con i saldi aggiornati di tutti gli atleti e il file di backup (.json): conservalo, serve per «Ripristina da backup» nell'app."
     xlsx = costruisci_excel(conti(scarica_stato(tok), dati), mod, log)
     if os.environ.get("SOLO_FILE"):
@@ -261,6 +273,7 @@ def main():
     m.add_attachment(backup_json(dati, scarica_sci(tok)), maintype="application", subtype="json", filename="backup-dare-avere-%s.json" % giorno)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as s:
         s.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"]); s.send_message(m)
+    segna_esecuzione(tok, ("mail inviata: %d modifiche" % len(mod)) if mod else "mail inviata: backup settimanale", len(mod), len(dest), True)
     print("Mail inviata a", m["To"])
 
 

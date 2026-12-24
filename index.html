@@ -267,6 +267,13 @@
 <!-- HOME -->
 <div id="homeView">
   <div class="home-grid">
+    <div style="grid-column:1 / -1;">
+      <div class="searchbox" style="margin:0;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="homeCerca" placeholder="Cerca un bambino, una gara, uno sci…" autocomplete="off">
+      </div>
+      <div id="homeCercaRis" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; margin-top:8px; overflow:hidden;"></div>
+    </div>
     <button class="home-btn" data-go="registra"><span class="ico">🍽️</span><b>Pranzi</b><small>presenze e resoconto</small></button>
     <button class="home-btn" data-go="persone"><span class="ico">🧒</span><b>Atleti</b><small>versamenti, gruppo, anno</small></button>
     <button class="home-btn" data-go="attrezzatura"><span class="ico">📋</span><b>Schede</b><small>scarponi, sci, obiettivo</small></button>
@@ -282,6 +289,15 @@
       <button class="reset-btn" id="homeStagTorna" style="display:none; margin-top:8px; width:100%;">↩ Torna alla stagione attuale</button>
       <button class="reset-btn" id="homeStagDel" style="display:none; margin-top:8px; width:100%;"></button>
     </div>
+  </div>
+</div>
+
+<div id="stOverlay" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(15,27,61,.6); align-items:center; justify-content:center; padding:18px;">
+  <div style="background:#fff; border-radius:18px; padding:20px; width:100%; max-width:400px; max-height:88vh; overflow:auto;">
+    <h2 style="margin:0 0 10px; color:var(--blue-dark); font-size:20px;">🩺 Stato del sistema</h2>
+    <div id="stLista" style="font-size:14px; line-height:1.45;">Controllo in corso…</div>
+    <button id="stAggiorna" style="width:100%; margin-top:12px; padding:11px 0; border-radius:10px; border:none; background:var(--blue-dark); color:#fff; font-weight:800;">↻ Ricontrolla</button>
+    <button id="stNo" style="width:100%; margin-top:8px; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Chiudi</button>
   </div>
 </div>
 
@@ -627,8 +643,9 @@
   <button class="reset-btn" id="lkBtn" style="margin-right:8px;">🔗 Genitori</button>
   <button class="reset-btn" id="bkBtn" style="margin-right:8px;">💾 Backup</button>
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
+  <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 24 dic (2) · prova come genitore</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 25 dic · stato e ricerca</div>
 </div>
 
 <div class="savebar">
@@ -1039,6 +1056,88 @@ document.getElementById("prAzzera").addEventListener("click", ()=>{
   document.getElementById("prFrame").src = prUrl();
 });
 document.getElementById("prChiudi").addEventListener("click", ()=>{ document.getElementById("prOverlay").style.display = "none"; document.getElementById("prFrame").src = "about:blank"; });
+
+// ---------- STATO DEL SISTEMA ----------
+function stQuando(d){
+  if(!d || isNaN(d)) return "mai";
+  const g = Math.floor((new Date().setHours(0,0,0,0) - new Date(d).setHours(0,0,0,0)) / 86400000), ora = d.toLocaleTimeString("it-IT", { hour:"2-digit", minute:"2-digit" });
+  return (g === 0 ? "oggi" : g === 1 ? "ieri" : d.toLocaleDateString("it-IT", { day:"numeric", month:"long" })) + " alle " + ora;
+}
+function stRiga(ok, tit, txt){
+  const ic = ok === true ? "✅" : ok === false ? "⚠️" : "ℹ️", col = ok === false ? "#B42318" : "var(--ink)";
+  return '<div style="padding:9px 0; border-top:1px solid var(--border); color:' + col + ';"><b>' + ic + " " + tit + '</b><div style="font-size:13px; color:' + (ok === false ? "#B42318" : "var(--ink-soft)") + ';">' + txt + '</div></div>';
+}
+async function stControlla(){
+  const box = document.getElementById("stLista"); box.textContent = "Controllo in corso…";
+  const r = [], ore = d => (Date.now() - d) / 3600000;
+  r.push(stRiga(navigator.onLine, "Connessione", navigator.onLine ? "Il telefono è online." : "Il telefono è offline: le modifiche non arrivano al cloud."));
+  r.push(stRiga(!(typeof dirty !== "undefined" && dirty) && !(typeof saveFail !== "undefined" && saveFail), "Questa app", (typeof saveFail !== "undefined" && saveFail) ? "Ci sono modifiche NON salvate: controlla la connessione." : (typeof dirty !== "undefined" && dirty) ? "Salvataggio in corso…" : "Tutte le modifiche sono salvate."));
+  try{
+    if(!window.cloudSis) throw new Error("serve l'accesso online");
+    const x = await window.cloudSis.stato();
+    const at = x.stato && x.stato.at && x.stato.at.toDate ? x.stato.at.toDate() : null;
+    r.push(stRiga(true, "Ultimo salvataggio nel cloud", at ? stQuando(at) + (x.stato.by ? " · " + skEsc(x.stato.by) : "") : "non disponibile"));
+    const m = x.mail, mt = m && m.t ? new Date(m.t) : null;
+    if(!mt) r.push(stRiga(null, "Mail Dare/Avere", "Nessuna esecuzione registrata ancora. Dopo il prossimo giro delle 23:30 (con il nuovo file caricato) qui vedrai se è partita."));
+    else r.push(stRiga(ore(mt) < 36, "Mail Dare/Avere", "Ultimo controllo: " + stQuando(mt) + " · " + skEsc(m.esito || "") + (ore(mt) >= 36 ? "<br>Non gira da più di un giorno: su GitHub apri Actions → «Dare Avere mail serale» e guarda se c'è un errore." : "")));
+  }catch(e){ r.push(stRiga(false, "Cloud", "Non riesco a leggere i dati: " + skEsc(String((e && (e.code || e.message)) || e)))); }
+  try{
+    const u = lkStagione(), bambini = (appState.data[u.id] || []).filter(p=>(appState.link || {})[lkChiave(p)]);
+    let ultimo = null, mancanti = 0;
+    for(const p of bambini){
+      const d = await window.cloudGenitori.leggi((appState.link || {})[lkChiave(p)]);
+      if(!d){ mancanti++; continue; }
+      const t = d.aggiornato ? new Date(d.aggiornato) : null; if(t && (!ultimo || t > ultimo)) ultimo = t;
+    }
+    const cg = await window.cloudGenitori.leggi("calendario-gare"), nu = await window.cloudGenitori.leggi("numeri-utili");
+    r.push(stRiga(mancanti === 0, "Pagine dei genitori", bambini.length + " link · ultima pubblicazione " + stQuando(ultimo) + (mancanti ? "<br>" + mancanti + " pagine non ancora pubblicate: tocca «Aggiorna ora» in Genitori." : "")));
+    r.push(stRiga(!!cg && !!nu, "Calendario gare e numeri utili", "gare: " + (cg ? stQuando(cg.aggiornato ? new Date(cg.aggiornato) : null) : "non pubblicato") + " · numeri: " + (nu ? stQuando(nu.aggiornato ? new Date(nu.aggiornato) : null) : "non pubblicati")));
+  }catch(e){ r.push(stRiga(false, "Pagine dei genitori", "Non riesco a controllarle: " + skEsc(String((e && (e.code || e.message)) || e)))); }
+  const gg = bkGiorni();
+  r.push(stRiga(gg !== null && gg < 30, "Backup dell'app", gg === null ? "Mai fatto su questo telefono: tocca 💾 Backup." : (gg === 0 ? "Fatto oggi." : "Fatto " + gg + " giorni fa.") + (gg >= 30 ? " Conviene rifarlo." : "")));
+  box.innerHTML = r.join("");
+}
+document.getElementById("stBtn").addEventListener("click", ()=>{ document.getElementById("stOverlay").style.display = "flex"; stControlla(); });
+document.getElementById("stAggiorna").addEventListener("click", stControlla);
+document.getElementById("stNo").addEventListener("click", ()=>{ document.getElementById("stOverlay").style.display = "none"; });
+
+// ---------- RICERCA UNICA IN HOME ----------
+let hcSci = null;
+const hcNorm = x => String(x == null ? "" : x).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+async function hcDisegna(){
+  const q = hcNorm(document.getElementById("homeCerca").value), box = document.getElementById("homeCercaRis");
+  if(q.length < 2){ box.style.display = "none"; box.innerHTML = ""; return; }
+  const riga = (ic, tit, sub, az) => '<button data-hc="' + az + '" style="display:flex; width:100%; gap:10px; align-items:center; text-align:left; padding:10px 12px; background:none; border:none; border-top:1px solid var(--border);"><span style="font-size:20px;">' + ic + '</span><span style="flex:1; min-width:0;"><b style="display:block; font-size:14px;">' + skEsc(tit) + '</b><small style="color:var(--ink-soft);">' + skEsc(sub) + '</small></span></button>';
+  let h = "";
+  people.filter(p=>hcNorm(p.cognome + " " + p.nome).includes(q) || hcNorm(p.nome + " " + p.cognome).includes(q)).slice(0, 6).forEach(p=>{
+    const nome = (p.cognome || "") + " " + (p.nome || "");
+    h += riga("🧒", nome, "Atleta · tocca per aprire", "per|" + encodeURIComponent(nome));
+    h += riga("📋", nome, "Scheda (scarponi, sci, obiettivo)", "sch|" + encodeURIComponent(nome));
+  });
+  gare().filter(g=>hcNorm(g.titolo + " " + (g.note || "") + " " + g.d).includes(q)).slice(0, 5).forEach(g=>{
+    h += riga("🏁", g.titolo, "Gara · " + (g.d || "").split("-").reverse().join("/"), "gar|" + encodeURIComponent(g.titolo));
+  });
+  if(window.dareAvereOk && window.dareAvereOk() && window.cloudSis){
+    if(hcSci === null){ try{ hcSci = await window.cloudSis.sci(); }catch(e){ hcSci = []; } if(hcNorm(document.getElementById("homeCerca").value) !== q) return; }
+    hcSci.filter(x=>hcNorm((x.nome || "") + " " + (x.note || "")).includes(q)).slice(0, 5).forEach(x=>{
+      h += riga("⛷", x.nome || "Sci", x.a ? "Sci a noleggio · assegnato" : "Sci a noleggio · libero", "sci|" + encodeURIComponent(x.nome || ""));
+    });
+  }
+  box.innerHTML = h ? h.replace(/border-top:1px solid var\(--border\);/, "") : '<div style="padding:12px; font-size:13px; color:var(--ink-soft);">Nessun risultato.</div>';
+  box.style.display = "";
+}
+function hcVai(az){
+  const [tipo, val] = az.split("|"), testo = decodeURIComponent(val);
+  const metti = (idInput, tab)=>{ setTab(tab); const i = document.getElementById(idInput); if(i){ i.value = testo; i.dispatchEvent(new Event("input", { bubbles:true })); } };
+  if(tipo === "per") metti("searchInput", "persone");
+  else if(tipo === "sch") metti("skSearch", "attrezzatura");
+  else if(tipo === "gar") setTab("gare");
+  else if(tipo === "sci" && window.dareAvereApri) window.dareAvereApri("sci", testo);
+  document.getElementById("homeCerca").value = ""; document.getElementById("homeCercaRis").style.display = "none";
+}
+document.getElementById("homeCerca").addEventListener("input", hcDisegna);
+document.getElementById("homeCercaRis").addEventListener("click", e=>{ const b = e.target.closest("[data-hc]"); if(b) hcVai(b.dataset.hc); });
+
 async function lkAggiornaOra(){
   lkMsg("Aggiorno le pagine dei genitori…");
   try{
@@ -4220,6 +4319,10 @@ window.cloudTesti = {
     try{ await deleteDoc(doc(db, "pranzi", "pdf-" + id)); }catch(e){}
     for(let i = 1; i <= 3; i++){ try{ await deleteDoc(doc(db, "pranzi", "pdf-" + id + "-" + i)); }catch(e){} }
   }
+};
+window.cloudSis = {
+  async stato(){ const s = await getDoc(ref), c = await getDoc(doc(db, "pranzi", "conti-atleti")); return { stato: s.exists() ? s.data() : null, mail: c.exists() ? (c.data().mail || null) : null }; },
+  async sci(){ const s = await getDoc(doc(db, "pranzi", "affitto-sci")); return s.exists() ? (s.data().items || []) : []; }
 };
 window.cloudGenitori = {
   async pubblica(tok, dati){ await setDoc(doc(db, "genitori", tok), dati); },
