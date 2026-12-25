@@ -51,11 +51,11 @@ def scarica():
     return tok, dati
 
 
-def segna_esecuzione(tok, esito, modifiche=0, destinatari=0, backup=False):
+def segna_esecuzione(tok, esito, modifiche=0, destinatari=0, backup=False, giorno=None, inviata=False):
     # scrive nel documento dei conti SOLO il campo «mail» (maschera): l'app lo mostra in «🩺 Stato». Se fallisce, la mail non ne risente.
     try:
         campi = {"t": {"stringValue": datetime.datetime.now(TZ).isoformat(timespec="seconds")}, "esito": {"stringValue": esito},
-                 "modifiche": {"integerValue": str(modifiche)}, "destinatari": {"integerValue": str(destinatari)}, "backup": {"booleanValue": bool(backup)}}
+                 "modifiche": {"integerValue": str(modifiche)}, "destinatari": {"integerValue": str(destinatari)}, "backup": {"booleanValue": bool(backup)}, "inviata": {"booleanValue": bool(inviata)}, "giorno": {"stringValue": str(giorno or "")}}
         body = json.dumps({"fields": {"mail": {"mapValue": {"fields": campi}}}}).encode()
         http("https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/pranzi/conti-atleti?updateMask.fieldPaths=mail" % PROJECT,
              body, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, metodo="PATCH")
@@ -242,23 +242,41 @@ def corpo(mod, giorno):
     return "\n".join(righe)
 
 
-def ora_giusta():
-    # lo script parte due volte (ora legale e solare): scrive solo quando in Italia sono le 23
+def giorno_da_coprire():
+    # Quale giornata riassumere? Lo script parte più volte (ora legale/solare) e GitHub a volte ritarda:
+    # vale la finestra 23:00-06:00 italiane (dopo mezzanotte si riassume «ieri»; GitHub può ritardare anche di ore); a mano vale sempre oggi.
+    ora = datetime.datetime.now(TZ)
     if os.environ.get("GITHUB_EVENT_NAME") != "schedule":
-        return True
-    return datetime.datetime.now(TZ).hour == 23
+        return ora.date()
+    if ora.hour == 23:
+        return ora.date()
+    if ora.hour < 6:
+        return ora.date() - datetime.timedelta(days=1)
+    return None
 
 
 def main():
-    if not ora_giusta():
-        print("Non sono le 23 in Italia: niente da fare."); return
-    giorno = datetime.datetime.now(TZ).date()
+    ora = datetime.datetime.now(TZ)
+    print("Partenza:", os.environ.get("GITHUB_EVENT_NAME") or "manuale", "· ora italiana", ora.strftime("%d/%m/%Y %H:%M"))
+    giorno = giorno_da_coprire()
+    if giorno is None:
+        print("Fuori dalla finestra 23:00-06:00 italiane: niente da fare."); return
+    manuale = os.environ.get("GITHUB_EVENT_NAME") != "schedule"
     tok, dati = scarica()
+    prec = dati.get("mail") if isinstance(dati.get("mail"), dict) else {}
+    if not manuale and prec.get("inviata") and prec.get("giorno") == str(giorno):
+        print("Mail del %s già inviata: niente da fare." % giorno); return
     log = [x for x in (dati.get("log") or []) if isinstance(x, dict)]
     mod = modifiche_del_giorno(log, giorno)
+    if not mod and manuale and log:
+        # prova a mano: se oggi non c'è nulla, uso l'ultimo giorno che ha modifiche, così la mail di prova parte comunque
+        ultimo = max((o.date() for o in (ora_it(e.get("t")) for e in log) if o), default=None)
+        if ultimo:
+            giorno = ultimo; mod = modifiche_del_giorno(log, giorno); print("Prova a mano: nessuna modifica oggi, uso il giorno", giorno)
     domenica = giorno.weekday() == 6
+    print("Giornata:", giorno, "· modifiche trovate:", len(mod), "· voci nel registro:", len(log))
     if not mod and not domenica:
-        segna_esecuzione(tok, "controllo fatto: nessuna modifica oggi, nessuna mail"); print("Nessuna modifica oggi: nessuna mail."); return
+        segna_esecuzione(tok, "controllo fatto: nessuna modifica oggi, nessuna mail", giorno=giorno); print("Nessuna modifica oggi: nessuna mail."); return
     testo = (corpo(mod, giorno) if mod else "Nessuna modifica oggi: ti mando comunque la copia di sicurezza settimanale.") + "\n\nIn allegato l'Excel con i saldi aggiornati di tutti gli atleti e il file di backup (.json): conservalo, serve per «Ripristina da backup» nell'app."
     xlsx = costruisci_excel(conti(scarica_stato(tok), dati), mod, log)
     if os.environ.get("SOLO_FILE"):
@@ -273,7 +291,7 @@ def main():
     m.add_attachment(backup_json(dati, scarica_sci(tok)), maintype="application", subtype="json", filename="backup-dare-avere-%s.json" % giorno)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context()) as s:
         s.login(os.environ["GMAIL_USER"], os.environ["GMAIL_APP_PASSWORD"]); s.send_message(m)
-    segna_esecuzione(tok, ("mail inviata: %d modifiche" % len(mod)) if mod else "mail inviata: backup settimanale", len(mod), len(dest), True)
+    segna_esecuzione(tok, ("mail inviata: %d modifiche" % len(mod)) if mod else "mail inviata: backup settimanale", len(mod), len(dest), True, giorno=giorno, inviata=True)
     print("Mail inviata a", m["To"])
 
 
