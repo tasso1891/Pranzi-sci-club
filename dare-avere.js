@@ -458,27 +458,130 @@ let impPiano = null, cLog = [], cVista = "lista", cLogFiltro = "", cLogDa = "lis
 // pagina
 let aperta = false, sezione = "atleti";
 
+// ==CODA-START==
+// ----- senza connessione: le modifiche restano sul telefono e partono da sole quando torna la rete (anche se chiudi l'app) -----
+// Ogni modifica fatta offline viene salvata come «differenza» (voci aggiunte / cambiate / tolte, per id): così si può rimettere sopra
+// i dati aggiornati dagli altri telefoni senza cancellare il lavoro di nessuno, e rimandarla due volte non la duplica.
+const CODA_KEY = "da_coda_v1", CODA_KO = "da_coda_ko_v1";
+const KEY_EL = { items: x => x && x.id, esterni: x => x && (x.id || x.nome), log: x => JSON.stringify(x) };
+const CAMPI_DOC = { C: ["items", "esterni", "log"], S: ["items"] };
+let CODA = [], CODA_FALLITE = [], codaTimer = null, codaInCorso = false, codaFlash = "", codaPronta = false, rawC, rawS;
+const clonaDoc = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+const msgErr = e => String((e && ((e.code || "") + " " + (e.message || ""))) || e);
+const eClientOffline = e => !navigator.onLine || /client is offline|offline/i.test(msgErr(e));
+const eRete = e => !navigator.onLine || /unavailable|offline|network|deadline/i.test(msgErr(e));
+function codaCarica(){ try{ CODA = JSON.parse(localStorage.getItem(CODA_KEY) || "[]") || []; CODA_FALLITE = JSON.parse(localStorage.getItem(CODA_KO) || "[]") || []; }catch(e){ CODA = []; CODA_FALLITE = []; } }
+function codaSalva(){ try{ localStorage.setItem(CODA_KEY, JSON.stringify(CODA)); localStorage.setItem(CODA_KO, JSON.stringify(CODA_FALLITE)); }catch(e){} }
+codaCarica();
+function diffArr(vecchio, nuovo, kf, soloAggiunte){
+  const mv = new Map(), mn = new Map(); (vecchio || []).forEach(x => mv.set(kf(x), x)); (nuovo || []).forEach(x => mn.set(kf(x), x));
+  const add = [], upd = [], del = [];
+  mn.forEach((x, k) => { if(k === undefined) return; if(!mv.has(k)) add.push(x); else if(JSON.stringify(mv.get(k)) !== JSON.stringify(x)) upd.push(x); });
+  if(!soloAggiunte) mv.forEach((x, k) => { if(k !== undefined && !mn.has(k)) del.push(k); });
+  return { add, upd, del };
+}
+function applicaArr(cur, d, kf, max){
+  const upd = new Map((d.upd || []).map(x => [kf(x), x])), del = new Set(d.del || []), vis = new Set();
+  const out = (cur || []).filter(x => !del.has(kf(x))).map(x => upd.has(kf(x)) ? upd.get(kf(x)) : x);
+  out.forEach(x => vis.add(kf(x)));
+  (d.add || []).forEach(x => { if(!vis.has(kf(x))){ out.push(x); vis.add(kf(x)); } });
+  return max ? out.slice(-max) : out;
+}
+function applicaGruppo(dati, g, nomeDoc){
+  const r = Object.assign({}, dati || {});
+  CAMPI_DOC[nomeDoc].forEach(c => { if(g[c]) r[c] = applicaArr(r[c], g[c], KEY_EL[c], c === "log" ? MAX_LOG : 0); });
+  return r;
+}
+function statoVirtuale(){        // dati del cloud + modifiche ancora in coda
+  let c = clonaDoc(rawC), s = clonaDoc(rawS);
+  CODA.forEach(g => { if(g.C) c = applicaGruppo(c, g.C, "C"); if(g.S) s = applicaGruppo(s, g.S, "S"); });
+  return { c, s };
+}
+async function trans(fn){
+  if(CODA.length || !navigator.onLine){ await accoda(fn); return; }
+  try{ await runTransaction(db, fn); }
+  catch(e){ if(eClientOffline(e)){ await accoda(fn); return; } throw e; }
+}
+async function accoda(fn){
+  const base = statoVirtuale(), loc = new Map([[REF_C, clonaDoc(base.c)], [REF_S, clonaDoc(base.s)]]), prima = new Map([[REF_C, clonaDoc(base.c)], [REF_S, clonaDoc(base.s)]]);
+  const tx = {
+    get: async r => { if(!loc.has(r)) throw new Error("Questa modifica richiede la connessione."); const d = loc.get(r); return { exists: () => d !== undefined, data: () => d }; },
+    set: (r, o) => { if(!loc.has(r)) throw new Error("Questa modifica richiede la connessione."); loc.set(r, clonaDoc(o)); }
+  };
+  await fn(tx);                                                                                  // se serve la rete davvero, qui lancia l'errore al chiamante
+  const g = {}; let vuoto = true;
+  [["C", REF_C], ["S", REF_S]].forEach(([n, ref]) => {
+    const nuovo = loc.get(ref), vecchio = prima.get(ref); if(JSON.stringify(nuovo) === JSON.stringify(vecchio)) return;
+    g[n] = {}; CAMPI_DOC[n].forEach(c => { const d = diffArr((vecchio || {})[c], (nuovo || {})[c], KEY_EL[c], c === "log"); if(d.add.length || d.upd.length || d.del.length){ g[n][c] = d; vuoto = false; } });
+  });
+  if(vuoto) return;
+  CODA.push(g); codaSalva(); codaFlash = ""; barraCoda(); vistaConCoda(); if(codaPronta) programmaCoda(3000);
+}
+function programmaCoda(ms){ clearTimeout(codaTimer); codaTimer = setTimeout(svuotaCoda, ms); }
+async function svuotaCoda(){
+  if(codaInCorso || !CODA.length || !codaPronta) return;
+  codaInCorso = true;
+  try{
+    while(CODA.length){
+      if(!navigator.onLine) break;
+      const g = CODA[0];
+      try{
+        await runTransaction(db, async tx => {
+          const c = g.C ? await tx.get(REF_C) : null, s = g.S ? await tx.get(REF_S) : null;
+          if(c) tx.set(REF_C, applicaGruppo(c.exists() ? c.data() : {}, g.C, "C"));
+          if(s) tx.set(REF_S, applicaGruppo(s.exists() ? s.data() : {}, g.S, "S"));
+        });
+        CODA.shift(); codaSalva();
+      } catch(e){
+        if(eRete(e)) break;
+        CODA_FALLITE.push({ g, errore: msgErr(e).slice(0, 120), t: new Date().toISOString() }); CODA.shift(); codaSalva();   // non si butta: resta salvata, avviso in rosso
+      }
+    }
+  } finally { codaInCorso = false; }
+  if(!CODA.length && !CODA_FALLITE.length){ codaFlash = "✓ Modifiche sincronizzate"; setTimeout(() => { if(!CODA.length){ codaFlash = ""; barraCoda(); } }, 4000); }
+  barraCoda(); vistaConCoda();
+  if(CODA.length) programmaCoda(8000);
+}
+function barraCoda(){
+  let b = document.getElementById("daCodaBar");
+  if(!b){ b = document.createElement("div"); b.id = "daCodaBar"; b.style.cssText = "position:fixed; left:12px; right:12px; bottom:16px; z-index:3000; border-radius:14px; padding:11px 14px; font:700 13.5px system-ui; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.25); display:none;"; document.body.appendChild(b); }
+  if(CODA_FALLITE.length){ b.style.display = ""; b.style.background = "#FDE4E1"; b.style.color = "#8A1C14"; b.textContent = "⚠️ " + CODA_FALLITE.length + " modifica/e non sincronizzata/e (" + CODA_FALLITE[0].errore + "). Tocca qui per scartarle dopo aver controllato."; b.onclick = () => { if(confirm("Scarto le modifiche non sincronizzate?")){ CODA_FALLITE = []; codaSalva(); barraCoda(); } }; }
+  else if(CODA.length){ b.onclick = null; b.style.display = ""; b.style.background = "#FFF3C4"; b.style.color = "#3b2a00"; b.textContent = "⏳ " + CODA.length + (CODA.length === 1 ? " modifica" : " modifiche") + " in attesa di connessione, salvate sul telefono. Le vedi già qui e partono da sole: non reinserirle."; }
+  else if(codaFlash){ b.onclick = null; b.style.display = ""; b.style.background = "#DFF5E6"; b.style.color = "#0B5D2A"; b.textContent = codaFlash; }
+  else b.style.display = "none";
+}
+function vistaConCoda(){
+  const v = statoVirtuale(), c = v.c, s = v.s;
+  cVoci = c ? (c.items || []) : []; cEsterni = c ? (c.esterni || []) : []; cLog = c ? (c.log || []) : []; sItems = s ? (s.items || []) : [];
+  cRidisegna(); if(aperta && sezione === "sci") sDisegna();
+}
+function codaAvvia(){ codaPronta = true; barraCoda(); if(CODA.length) programmaCoda(1500); }   // chiamata quando la pagina Dare/Avere è aperta (utente già collegato)
+window.addEventListener("online", () => { if(CODA.length) programmaCoda(500); });
+window.addEventListener("beforeunload", e => { if(CODA.length){ e.preventDefault(); e.returnValue = ""; } });
+// ==CODA-END==
+
+
 async function scrivi(fn){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const s = await tx.get(REF), cur = s.exists() ? (s.data().items || []) : [];
     tx.set(REF, { items: fn(cur) });
   });
 }
 async function cScrivi(fn, ev){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dati, { items: fn(dati.items || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
 async function cScriviConSci(fnVoci, fnSci, ev){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const c = await tx.get(REF_C), s = await tx.get(REF_S), dc = c.exists() ? c.data() : {}, ds = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dc, { items: fnVoci(dc.items || []), log: aggiungiLog(dc.log, ev) }));
     tx.set(REF_S, Object.assign({}, ds, { items: fnSci(ds.items || []) }));
   });
 }
 async function sScrivi(fn, ev, fnVoci){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const s = await tx.get(REF_S), dati = s.exists() ? s.data() : {};
     const c = (ev && ev.length) || fnVoci ? await tx.get(REF_C) : null;
     const nuovi = fn(dati.items || []);
@@ -488,13 +591,13 @@ async function sScrivi(fn, ev, fnVoci){
   });
 }
 async function cScriviTutto(fnItems, fnEsterni, ev){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dati, { items: fnItems(dati.items || []), esterni: fnEsterni(dati.esterni || []), log: aggiungiLog(dati.log, ev) }));
   });
 }
 async function cScriviEsterni(fn, ev){
-  await runTransaction(db, async tx => {
+  await trans(async tx => {
     const s = await tx.get(REF_C), dati = s.exists() ? s.data() : {};
     tx.set(REF_C, Object.assign({}, dati, { items: dati.items || [], esterni: fn(dati.esterni || []), log: aggiungiLog(dati.log, ev) }));
   });
@@ -1053,12 +1156,13 @@ function mostraSezione(sez){
 function avvia(){
   $("daGate").style.display = "none"; $("daBody").style.display = "";
   if(unsubC) unsubC();
-  unsubC = onSnapshot(REF_C, s => { cVoci = s.exists() ? (s.data().items || []) : []; cEsterni = s.exists() ? (s.data().esterni || []) : []; cLog = s.exists() ? (s.data().log || []) : []; cRidisegna(); },
+  unsubC = onSnapshot(REF_C, s => { rawC = s.exists() ? s.data() : undefined; vistaConCoda(); },
     () => { $("cvMsg").textContent = "Non riesco a leggere le voci manuali degli atleti: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere questo documento."; });
   if(unsubS) unsubS();
-  unsubS = onSnapshot(REF_S, s => { sItems = s.exists() ? (s.data().items || []) : []; if(aperta && sezione === "sci") sDisegna(); },
+  unsubS = onSnapshot(REF_S, s => { rawS = s.exists() ? s.data() : undefined; vistaConCoda(); },
     () => { if($("sErr")) $("sErr").textContent = "Non riesco a leggere gli sci: controlla la connessione. Se resta, le regole di Firebase potrebbero non permettere il documento pranzi/affitto-sci."; });
   mostraSezione("atleti");
+  codaAvvia();
 }
 window.dareAvereOk = () => puoVedere();
 window.dareAvereApri = (sez, q) => {
@@ -1123,7 +1227,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (estratto conto PDF, ricerca)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (offline, coda salvata)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
