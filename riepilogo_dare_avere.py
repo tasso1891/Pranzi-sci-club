@@ -172,6 +172,7 @@ def costruisci_excel(elenco, mod, log):
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.hyperlink import Hyperlink
     wb = Workbook(); wb.remove(wb.active)
     testa = PatternFill("solid", fgColor="14306B")
 
@@ -190,11 +191,6 @@ def costruisci_excel(elenco, mod, log):
                 [[c["nome"], c["dare"], c["avere"], c["tot"], "Da pagare" if c["tot"] > 0 else "Da restituire" if c["tot"] < 0 else "In pari"] for c in elenco]
                 + [["TOTALE", sum(c["dare"] for c in elenco), sum(c["avere"] for c in elenco), sum(c["tot"] for c in elenco), ""]])
     for c in ws[ws.max_row]: c.font = Font(bold=True)
-    voci = []
-    for c in elenco:
-        for d, dt, lato, eur, origine in c["righe"]:
-            voci.append([c["nome"], it(dt) if dt else "", d, origine, eur if lato == "dare" else "", eur if lato != "dare" else ""])
-    foglio("Voci di ogni atleta", ["Atleta", "Data", "Voce", "Origine", "Dare €", "Avere €"], voci)
     foglio("Modifiche di oggi", ["Ora", "Chi", "Azione", "Atleta", "Voce", "Prima"],
            [[o.strftime("%H:%M"), e.get("by") or "?", AZIONI.get(e.get("az"), e.get("az") or ""), e.get("chi") or "", e.get("txt") or "", e.get("prima") or ""] for o, e in mod])
     tutte = []
@@ -202,6 +198,27 @@ def costruisci_excel(elenco, mod, log):
         o = ora_it(e.get("t"))
         if o: tutte.append([o.strftime("%d/%m/%Y"), o.strftime("%H:%M"), e.get("by") or "?", AZIONI.get(e.get("az"), e.get("az") or ""), e.get("chi") or "", e.get("txt") or "", e.get("prima") or ""])
     foglio("Registro completo", ["Data", "Ora", "Chi", "Azione", "Atleta", "Voce", "Prima"], tutte)
+    # un foglio per ogni atleta con voci: estratto conto con totali (valori già calcolati, leggibili anche in anteprima sul telefono)
+    usati = {s.title.lower() for s in wb.worksheets}
+    for c in elenco:
+        if not c["righe"]: continue
+        base = "".join(ch for ch in c["nome"] if ch not in '[]:*?/\\')[:28].strip() or "Atleta"
+        nome, n = base, 2
+        while nome.lower() in usati:
+            nome = "%s %d" % (base[:27], n); n += 1
+        usati.add(nome.lower())
+        righe = [[it(dt) if dt else "", d, origine, eur if lato == "dare" else "", eur if lato != "dare" else ""] for d, dt, lato, eur, origine in c["righe"]]
+        sh = foglio(nome, ["Data", "Voce", "Origine", "Dare €", "Avere €"], righe)
+        sh.append([]); sh.append(["", "Somme", "", c["dare"], c["avere"]])
+        sh.append(["", "Saldo: " + ("DA PAGARE" if c["tot"] > 0 else "DA RESTITUIRE" if c["tot"] < 0 else "IN PARI"), "", abs(c["tot"]), ""])
+        for riga in sh.iter_rows(min_row=sh.max_row - 1, max_row=sh.max_row):
+            for cella in riga: cella.font = Font(bold=True)
+        sh.column_dimensions["B"].width = 50
+        c["_foglio"] = nome
+    for riga in ws.iter_rows(min_row=2, max_row=ws.max_row - 1, max_col=1):
+        cella = riga[0]; el = next((c for c in elenco if c["nome"] == cella.value), None)
+        if el and el.get("_foglio"):
+            cella.hyperlink = Hyperlink(ref=cella.coordinate, location="'%s'!A1" % el["_foglio"]); cella.font = Font(color="0563C1", underline="single")
     buf = io.BytesIO(); wb.save(buf)
     return buf.getvalue()
 
