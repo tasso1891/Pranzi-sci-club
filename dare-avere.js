@@ -835,8 +835,8 @@ function cella(v){ return '<div style="text-align:right; font-variant-numeric:ta
 function cRigaTabella(r, tipo){
   const bg = tipo === "auto" ? "background:#F4F7FD;" : tipo === "del" ? "background:#FBEAEA; opacity:.85;" : "";
   const altro = r.altro ? atletaDa(r.altro) : null;
-  const desc = (r.desc || "") + (r.altro ? " (" + (altro ? cap(altro.cognome) : "?") + ")" : "");
-  const meta = [r.d ? dIt(r.d) : "", r.tag || "", tipo === "man" || tipo === "del" ? (r.by || "") : "", r.mod ? "modificata da " + r.mod.by : ""].filter(Boolean).join(" · ");
+  const desc = (r.desc || "") + (r.altro ? " (" + (altro ? cap(altro.cognome) : cap(r.altro)) + ")" : "");
+  const meta = [r.d ? dIt(r.d) : "", r.tag || "", tipo === "man" || tipo === "del" ? (r.by && r.by !== "?" ? r.by : "") : "", r.mod ? "modificata da " + r.mod.by : ""].filter(Boolean).join(" · ");
   let az = "";
   if(tipo === "man") az = '<button class="rg-btn" data-cv-mod="' + r.id + '" title="Modifica">✎</button><button class="rg-btn" data-cv-del="' + r.id + '" title="Elimina">' + (cDelPending === r.id ? "⚠️" : "🗑") + '</button>';
   if(tipo === "del") az = '<button class="bk-mini" data-cv-ripr="' + r.id + '">Ripristina</button>';
@@ -900,7 +900,7 @@ function cDisegnaLog(){
   $("cvLogList").innerHTML = lista.length ? lista.slice(0, 300).map(e => {
     const a = AZ_LOG[e.az] || ["•", e.az], pa = e.a ? atletaDa(e.a) : null, chi = e.chi || (pa ? nomeCompleto(pa) : "");
     return '<div style="padding:10px 12px; border-top:1px solid var(--border);">'
-      + '<div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink-soft);"><span>' + esc(quando(e.t)) + '</span><b>' + esc(e.by || "?") + '</b></div>'
+      + '<div style="display:flex; justify-content:space-between; gap:8px; font-size:12px; color:var(--ink-soft);"><span>' + esc(quando(e.t)) + '</span><b>' + esc(e.by && e.by !== "?" ? e.by : "—") + '</b></div>'
       + '<div style="font-size:14px; font-weight:700; margin-top:2px;">' + a[0] + " " + esc(a[1]) + (chi && !cLogFiltro ? " · " + esc(chi) : "") + '</div>'
       + '<div style="font-size:13px; word-break:break-word;">' + esc(e.txt || "") + '</div>'
       + (e.prima ? '<div style="font-size:12px; color:var(--ink-soft); word-break:break-word;">prima: ' + esc(e.prima) + '</div>' : '')
@@ -1266,7 +1266,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 26 dic (sci dai conti)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 26 dic (sci dai conti, senza ?)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
