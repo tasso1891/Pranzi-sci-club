@@ -645,7 +645,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 25 dic · stato e ricerca</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 26 dic · stagione nuova reversibile</div>
 </div>
 
 <div class="savebar">
@@ -1369,7 +1369,7 @@ async function creaStagione(label){
   // copia di sicurezza prima di cambiare stagione e rubrica
   try{ if(window.cloudCopie) await window.cloudCopie.crea("prima", bkStatoTesto()); }catch(e){}
   const prevArch = appState.arch, prevCalPdf = appState.calPdf;
-  appState.arch = Object.assign({}, appState.arch || {}, { [piano.ultima.id]: JSON.parse(JSON.stringify({ schede: schedeLive(), gare: gareLive(), gareStart: appState.gareStart || [], gareClass: appState.gareClass || [], calPdf: calPdfLive() })) });
+  appState.arch = Object.assign({}, appState.arch || {}, { [piano.ultima.id]: JSON.parse(JSON.stringify({ schede: schedeLive(), gare: gareLive(), gareStart: appState.gareStart || [], gareClass: appState.gareClass || [], rubrica: appState.rubrica || [], calPdf: calPdfLive() })) });
   const prevSeasons = appState.seasons, prevRubrica = appState.rubrica, prevSchede = appState.schede, prevGare = appState.gare, prevStart = appState.gareStart, prevClass = appState.gareClass;
   const fileGare = [...(appState.gareStart || []), ...(appState.gareClass || [])].reduce((a,c)=>a.concat(c.files || []), []);
   appState.seasons = [...appState.seasons, { id:newId, label }];
@@ -1792,6 +1792,17 @@ function requestDeleteSeason(){
       if(a){
         appState.schede = a.schede || []; appState.gare = a.gare || []; appState.gareStart = a.gareStart || []; appState.gareClass = a.gareClass || [];
         appState.calPdf = a.calPdf || { tipo:"statico" };
+        // rubrica: rimetto i contatti dei genitori tolti alla creazione (e i figli tolti dai contatti), senza toccare i contatti nuovi
+        if(Array.isArray(a.rubrica)){
+          const att = (appState.rubrica || []).map(c=>Object.assign({}, c));
+          a.rubrica.forEach(sv=>{
+            const c = att.find(x=>x.id===sv.id);
+            if(!c){ att.push(JSON.parse(JSON.stringify(sv))); return; }
+            const uniti = rbBambini(c).concat(rbBambini(sv).filter(b=>rbBambini(c).indexOf(b) < 0));
+            if(uniti.length !== rbBambini(c).length) rbImposta(c, uniti);
+          });
+          appState.rubrica = att;
+        }
         delete appState.arch[prevId];
       }
     }
