@@ -441,6 +441,20 @@ function pdfEstratti(lista, titoloSocieta){
   const b = new Uint8Array(out.length); for(let i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;
   return b;
 }
+// ----- cerca nei conti degli atleti le voci di noleggio sci non ancora collegate a uno sci dell'elenco -----
+function nomeSciDaVoce(desc, eur){
+  let t = String(desc || "");
+  t = t.replace(/€\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*€|\beuro\b/gi, " ");
+  t = t.replace(/\b(affitto|affitti|affittati|noleggio|noleggi|noleggiati|noleggiato|affittato|sci|di|degli|dello|della|per|in|da|stagione|stagionale|x)\b/gi, " ");
+  return t.replace(/[-–—:·,;()]/g, " ").replace(/\s+/g, " ").trim();
+}
+function sciDaVoci(voci, st, nomeDi){
+  return (voci || []).filter(v => !v.del && !v.sci && v.lato === "dare" && (!st || v.st === st) && /(affitt|noleggi)/i.test(v.desc || "") && !/(scarpon|casco|bastonc|paraschin)/i.test(v.desc || ""))
+    .map(v => {
+      const nome = nomeSciDaVoce(v.desc, v.eur);
+      return { voce:v.id, a:v.a, atleta:nomeDi(v.a), d:v.d || "", prezzo:Number(v.eur) || 0, desc:v.desc || "", nome:nome || "Sci di " + String(nomeDi(v.a)).split(" ")[0] };
+    }).sort((x, y) => String(x.atleta).localeCompare(String(y.atleta), "it"));
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -1083,6 +1097,29 @@ function sDisegna(){
     return h + '</div>';
   }).join("") : '<div style="padding:14px; font-size:13px; color:var(--ink-soft);">' + (sItems.length ? "Nessuno sci corrisponde." : "Ancora nessuno sci: aggiungili qui sopra.") + '</div>';
 }
+let sScanLista = [];
+function sScanDisegna(){
+  const box = $("sScanBox"); box.style.display = "";
+  if(!sScanLista.length){ box.innerHTML = '<div style="font-size:13.5px; line-height:1.5;">Non trovo voci di noleggio da collegare: nei conti di questa stagione non ci sono addebiti con «affitto» o «noleggio» nella descrizione che non siano già legati a uno sci.</div>'; return; }
+  box.innerHTML = '<div style="font-weight:800; margin-bottom:6px;">Ho trovato ' + sScanLista.length + ' noleggi nei conti</div>'
+    + '<div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Correggi il nome dello sci (modello e misura) se serve, togli la spunta a quelli che non vuoi. Il prezzo è quello già addebitato, e la voce nel conto resta com\'è: viene solo collegata allo sci, senza addebitare di nuovo.</div>'
+    + sScanLista.map((x, i) => '<div style="border-top:1px solid var(--border); padding:8px 0;"><label style="display:flex; gap:8px; align-items:flex-start;"><input type="checkbox" data-sscan-on="' + i + '" ' + (x.on ? "checked" : "") + ' style="margin-top:4px;"><span style="flex:1; font-size:13.5px;"><b>' + esc(x.atleta) + '</b> · ' + fmt(x.prezzo) + ' €' + (x.d ? ' · ' + esc(dataBreve(x.d)) : '') + '<br><span style="color:var(--ink-soft); font-size:12px;">voce: ' + esc(x.desc) + '</span></span></label>'
+      + '<input data-sscan-nome="' + i + '" value="' + esc(x.nome) + '" placeholder="Modello e misura (es. Volkl 136)" style="width:100%; box-sizing:border-box; padding:9px; border-radius:10px; border:1px solid var(--border); font-size:14.5px; margin-top:5px;"></div>').join("")
+    + '<button id="sScanOk" class="bk-btn" style="margin-top:10px;">Aggiungi all\'elenco e collega</button><button id="sScanNo" class="bk-btn sec" style="margin-top:6px;">Annulla</button>';
+}
+function sScanApri(){
+  const st = ponte().stagione(), nomeDi = k => { const p = atletaDa(k); return p ? nomeCompleto(p) : k; };
+  sScanLista = sciDaVoci(cVoci, st, nomeDi).map(x => Object.assign({ on:true }, x)); sScanDisegna();
+}
+async function sScanConferma(){
+  const scelti = sScanLista.filter(x => x.on && String(x.nome).trim()); if(!scelti.length){ $("sErr").textContent = "Nessun noleggio selezionato."; return; }
+  const by = nomeOp() || "?", t = new Date().toISOString(), mappa = new Map(), nuovi = scelti.map(x => { const id = nuovoId(); mappa.set(x.voce, id); return { id, nome:String(x.nome).replace(/\s+/g, " ").trim(), prezzo:x.prezzo, note:"", a:x.a, dal:x.d || t.slice(0, 10), by, t, storia:[] }; });
+  const ev = [{ t, by, az:"sci+", chi:"Affitto sci", txt:nuovi.length + " sci dai conti degli atleti: " + nuovi.map(x => x.nome).join(", ") }];
+  try{
+    await sScrivi(c => c.concat(nuovi.filter(n => !c.some(y => y.a === n.a && y.nome === n.nome && y.dal === n.dal))), ev, (v) => (v || []).map(x => mappa.has(x.id) ? Object.assign({}, x, { sci:mappa.get(x.id) }) : x));
+    $("sScanBox").style.display = "none"; $("sErr").textContent = ""; sScanLista = [];
+  }catch(e){ $("sErr").textContent = "Non salvato: controlla la connessione."; }
+}
 async function sAggiungi(){
   const nomi = sciDaTesto($("sNuovi").value, importo($("sPrezzoComune").value)), err = $("sErr");
   if(!nomi.length){ err.textContent = "Scrivi almeno uno sci."; return; }
@@ -1211,6 +1248,8 @@ function creaUI(){
     + '<input id="sPrezzoComune" inputmode="decimal" placeholder="Prezzo in € uguale per tutti (facoltativo)" style="' + campo + ' margin-top:8px;">'
     + '<button id="sAggiungi" class="bk-btn" style="margin-top:8px;">Aggiungi all\'elenco</button>'
     + '<div id="sErr" style="font-size:13px; color:#B42318; min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
+    + '<button id="sScan" class="bk-btn sec" style="margin:0 0 12px;">🔎 Trova gli sci già noleggiati nei conti degli atleti</button>'
+    + '<div id="sScanBox" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-bottom:12px;"></div>'
     + '<div class="sr-chips" style="margin-bottom:8px;"><button id="sFTutti" class="sr-chip on">Tutti</button><button id="sFLiberi" class="sr-chip">Liberi</button><button id="sFNol" class="sr-chip">🔴 Noleggiati</button></div>'
     + '<input id="sCerca" placeholder="Cerca uno sci o un atleta…" style="' + campo + ' margin-bottom:10px;">'
     + '<div id="sLista" style="background:#fff; border:1px solid var(--border); border-radius:12px; overflow:hidden;"></div>'
@@ -1227,7 +1266,7 @@ function creaUI(){
     + '<div id="cvEstRighe"></div>'
     + '<div style="display:flex; gap:8px; margin-top:4px;"><input id="cvEstNome" placeholder="Nome (es. Mercatino esterni)" style="' + campo + ' flex:1; min-width:0;"><button id="cvEstAdd" class="bk-mini">＋ Aggiungi</button></div>'
     + '<div id="cvEstErr" style="font-size:12.5px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div></div>'
-    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 25 dic (offline, coda salvata)</div>'
+    + '<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin:2px 0 10px;">Dare/Avere · versione 26 dic (sci dai conti)</div>'
     + '<button id="cvFixBtn" class="bk-btn sec">🔁 Correggi «Acquisto/Vendita» nelle voci collegate</button>'
     + '<div id="cvFixOut" style="font-size:12.5px; margin:-4px 0 10px; line-height:1.4;"></div>'
     + '<button id="cvImpBtn" class="bk-btn sec">📥 Importa schede da file</button>'
@@ -1340,6 +1379,10 @@ function creaUI(){
   $("sFNol").addEventListener("click", () => { sFiltro = "noleggiati"; sDisegna(); });
   $("sCerca").addEventListener("input", e => { sCerca = e.target.value; sDisegna(); });
   $("sLista").addEventListener("click", sClick);
+  $("sScan").addEventListener("click", sScanApri);
+  $("sScanBox").addEventListener("click", e => { if(e.target.id === "sScanOk") sScanConferma(); if(e.target.id === "sScanNo"){ $("sScanBox").style.display = "none"; sScanLista = []; } });
+  $("sScanBox").addEventListener("change", e => { const i = e.target.dataset.sscanOn; if(i !== undefined) sScanLista[Number(i)].on = e.target.checked; });
+  $("sScanBox").addEventListener("input", e => { const i = e.target.dataset.sscanNome; if(i !== undefined) sScanLista[Number(i)].nome = e.target.value; });
   $("sLista").addEventListener("change", e => { if(e.target.id === "sSelAtl") sScelta = e.target.value; if(e.target.id === "sSelData") sData = e.target.value; });
   $("cvSalva").addEventListener("click", cSalva);
   $("cvAnnulla").addEventListener("click", cSvuotaForm);
