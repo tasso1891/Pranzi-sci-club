@@ -1416,7 +1416,7 @@ async function creaStagione(label){
   fileGare.forEach(f=>{ if(f.pdf){ if(window.cloudGenitori) window.cloudGenitori.eliminaPdf(f.id).catch(()=>{}); try{ localStorage.removeItem("pranzi_pubpdf_" + f.id); }catch(e){} } });
   seasons = appState.seasons;
   await switchSeason(newId);
-  try{ pubblicaGenitori(); pubblicaGare(true); pubblicaNumeri(true); }catch(e){}
+  try{ pubblicaGenitori(); pubblicaGare(true); pubblicaNumeri(true); sondRipubblica(); }catch(e){}
   return { ok:true, piano };
 }
 async function createSeason(label){
@@ -1829,12 +1829,17 @@ function requestDeleteSeason(){
     }
     appState.seasons = appState.seasons.filter(s=>s.id!==id);
     delete appState.data[id]; if(appState.arch) delete appState.arch[id];
+    // sondaggi della stagione eliminata: tolgo anche le loro pagine pubbliche
+    { const morti = (appState.sondaggi || []).filter(q=>q.st === id);
+      appState.sondaggi = (appState.sondaggi || []).filter(q=>q.st !== id);
+      if(window.cloudSond) morti.forEach(q=>{ try{ if(sondStop[q.id]){ sondStop[q.id](); delete sondStop[q.id]; } window.cloudSond.elimina(q.id).catch(()=>{}); }catch(e){} }); }
     seasons = appState.seasons;
     currentSeasonId = seasons[seasons.length-1].id;
     people = appState.data[currentSeasonId] || [];
     expandedId = null; expandedDate = null;
     storeSet("pranzi-current-season", currentSeasonId).catch(()=>{});
     saveData(); render();
+    try{ sondRipubblica(); }catch(e){}
     return;
   }
   seasonDelPending = true;
@@ -2327,6 +2332,7 @@ async function sondPubblica(q){
   await window.cloudSond.pubblicaAperti(sondListaAperti(q));
 }
 let sondAperti0 = false;
+function sondRipubblica(){ if(window.cloudSond && navigator.onLine) window.cloudSond.pubblicaAperti(sondListaAperti()).catch(()=>{}); }
 function sondAvvia(q){
   const sid = q.id;
   if(!window.cloudSond) return;
