@@ -666,7 +666,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · elenco dei Sì</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · sondaggi nel link genitori</div>
 </div>
 
 <div class="savebar">
@@ -2313,10 +2313,20 @@ function sondDati(q){
   return { v:1, titolo:q.titolo, quando:sondQuando(q), domanda:q.domanda || "Viene?", aperto:q.aperto !== false, opzioni:(q.opzioni || []).map(o=>({ id:o.id, l:o.l })),
     atleti:trBambini().map(p=>({ k:sondK(p), n:p.cognome + " " + p.nome })), aggiornato:new Date().toISOString() };
 }
+// elenco dei sondaggi aperti della stagione: compare nel link personale di ogni genitore
+function sondListaAperti(extra, escludi){
+  const m = new Map();
+  (appState.sondaggi || []).forEach(q=>{ if(q.st === currentSeasonId && q.id !== escludi) m.set(q.id, q); });
+  if(extra && extra.st === currentSeasonId) m.set(extra.id, extra);
+  return Array.from(m.values()).filter(q=>q.aperto !== false).slice(0, 5)
+    .map(q=>({ id:q.id, titolo:q.titolo, quando:sondQuando(q), domanda:q.domanda || "Viene?", opzioni:(q.opzioni || []).map(o=>({ id:o.id, l:o.l })) }));
+}
 async function sondPubblica(q){
   if(!window.cloudSond) throw new Error("serve la connessione");
   await window.cloudSond.pubblica(q.id, sondDati(q));
+  await window.cloudSond.pubblicaAperti(sondListaAperti(q));
 }
+let sondAperti0 = false;
 function sondAvvia(q){
   const sid = q.id;
   if(!window.cloudSond) return;
@@ -2353,6 +2363,7 @@ function soSelGare(){
 function renderSondaggi(){
   const box = document.getElementById("soList"), lista = soLista().slice().sort((a,b)=>(b.creato||"").localeCompare(a.creato||""));
   soSelGare();
+  if(!sondAperti0 && window.cloudSond && navigator.onLine && !vistaArchivio()){ sondAperti0 = true; window.cloudSond.pubblicaAperti(sondListaAperti()).catch(()=>{ sondAperti0 = false; }); }
   if(!lista.length){ box.innerHTML = '<div class="empty">Nessun sondaggio: tocca “+ Nuovo sondaggio”.</div>'; return; }
   box.innerHTML = lista.map(q=>{
     const open = soOpen === q.id, aperto = q.aperto !== false;
@@ -2485,7 +2496,7 @@ document.getElementById("soList").addEventListener("click", async e=>{
   }
   if(az === "elimina"){
     if(!confirm("Eliminare il sondaggio “" + q.titolo + "”? Le presenze già segnate nelle gare restano.")) return;
-    try{ if(sondStop[sid]){ sondStop[sid](); delete sondStop[sid]; } if(window.cloudSond) await window.cloudSond.elimina(sid); }catch(err){}
+    try{ if(sondStop[sid]){ sondStop[sid](); delete sondStop[sid]; } if(window.cloudSond){ await window.cloudSond.elimina(sid); await window.cloudSond.pubblicaAperti(sondListaAperti(null, sid)); } }catch(err){}
     appState.sondaggi = (appState.sondaggi || []).filter(x=>x.id !== sid); if(soOpen === sid) soOpen = null;
     saveData(); renderSondaggi();
   }
@@ -4582,6 +4593,7 @@ window.cloudSis = {
 window.cloudSond = {
   async pubblica(sid, dati){ await setDoc(doc(db, "genitori", "sond-" + sid), dati); },
   async elimina(sid){ await deleteDoc(doc(db, "genitori", "sond-" + sid)); },
+  async pubblicaAperti(lista){ await setDoc(doc(db, "genitori", "sondaggi-aperti"), { v:1, lista, aggiornato:new Date().toISOString() }); },
   ascolta(sid, cb, err){ return onSnapshot(query(collection(db, "risposte"), where("s", "==", sid)), sn=>cb(sn.docs.map(d=>d.data())), e=>{ if(err) err(e); }); }
 };
 window.cloudGenitori = {
