@@ -234,10 +234,10 @@ const T = {
     tr_fail:"Übersetzung nicht verfügbar, hier der Originaltext.", tr_show_orig:"Original anzeigen", tr_show_tr:"Übersetzung anzeigen"
   }
 };
-Object.assign(T.it, { s_na:"Sondaggio non trovato. Chiedi il link giusto a chi gestisce il club.", s_help:"Cerca il nome del tuo bambino e tocca Sì oppure No.", s_search:"Cerca il nome…", s_yes:"Sì", s_no:"No", s_mine:"I tuoi bambini", s_all:"Tutti gli atleti", s_closed:"Il sondaggio è chiuso: non si può più rispondere.", s_saved:"✔ Risposta salvata", s_err:"Non sono riuscito a salvare: controlla la connessione e riprova.", s_none:"Nessun nome trovato." });
-Object.assign(T.en, { s_na:"Poll not found. Please ask for the correct link.", s_help:"Search your child's name and tap Yes or No.", s_search:"Search name…", s_yes:"Yes", s_no:"No", s_mine:"Your children", s_all:"All athletes", s_closed:"This poll is closed: it is no longer possible to answer.", s_saved:"✔ Answer saved", s_err:"Could not save: check your connection and try again.", s_none:"No name found." });
-Object.assign(T.fr, { s_na:"Sondage introuvable. Demandez le bon lien.", s_help:"Cherchez le nom de votre enfant et touchez Oui ou Non.", s_search:"Chercher le nom…", s_yes:"Oui", s_no:"Non", s_mine:"Vos enfants", s_all:"Tous les athlètes", s_closed:"Le sondage est fermé : il n'est plus possible de répondre.", s_saved:"✔ Réponse enregistrée", s_err:"Enregistrement impossible : vérifiez la connexion et réessayez.", s_none:"Aucun nom trouvé." });
-Object.assign(T.de, { s_na:"Umfrage nicht gefunden. Bitte nach dem richtigen Link fragen.", s_help:"Namen Ihres Kindes suchen und Ja oder Nein antippen.", s_search:"Name suchen…", s_yes:"Ja", s_no:"Nein", s_mine:"Ihre Kinder", s_all:"Alle Athleten", s_closed:"Die Umfrage ist geschlossen: Antworten ist nicht mehr möglich.", s_saved:"✔ Antwort gespeichert", s_err:"Speichern nicht möglich: Verbindung prüfen und erneut versuchen.", s_none:"Kein Name gefunden." });
+Object.assign(T.it, { s_help2:"Cerca il nome del tuo bambino e, per ogni giorno, tocca Sì oppure No.", s_na:"Sondaggio non trovato. Chiedi il link giusto a chi gestisce il club.", s_help:"Cerca il nome del tuo bambino e tocca Sì oppure No.", s_search:"Cerca il nome…", s_yes:"Sì", s_no:"No", s_mine:"I tuoi bambini", s_all:"Tutti gli atleti", s_closed:"Il sondaggio è chiuso: non si può più rispondere.", s_saved:"✔ Risposta salvata", s_err:"Non sono riuscito a salvare: controlla la connessione e riprova.", s_none:"Nessun nome trovato." });
+Object.assign(T.en, { s_help2:"Search your child's name and, for each day, tap Yes or No.", s_na:"Poll not found. Please ask for the correct link.", s_help:"Search your child's name and tap Yes or No.", s_search:"Search name…", s_yes:"Yes", s_no:"No", s_mine:"Your children", s_all:"All athletes", s_closed:"This poll is closed: it is no longer possible to answer.", s_saved:"✔ Answer saved", s_err:"Could not save: check your connection and try again.", s_none:"No name found." });
+Object.assign(T.fr, { s_help2:"Cherchez le nom de votre enfant et, pour chaque jour, touchez Oui ou Non.", s_na:"Sondage introuvable. Demandez le bon lien.", s_help:"Cherchez le nom de votre enfant et touchez Oui ou Non.", s_search:"Chercher le nom…", s_yes:"Oui", s_no:"Non", s_mine:"Vos enfants", s_all:"Tous les athlètes", s_closed:"Le sondage est fermé : il n'est plus possible de répondre.", s_saved:"✔ Réponse enregistrée", s_err:"Enregistrement impossible : vérifiez la connexion et réessayez.", s_none:"Aucun nom trouvé." });
+Object.assign(T.de, { s_help2:"Namen Ihres Kindes suchen und für jeden Tag Ja oder Nein antippen.", s_na:"Umfrage nicht gefunden. Bitte nach dem richtigen Link fragen.", s_help:"Namen Ihres Kindes suchen und Ja oder Nein antippen.", s_search:"Name suchen…", s_yes:"Ja", s_no:"Nein", s_mine:"Ihre Kinder", s_all:"Alle Athleten", s_closed:"Die Umfrage ist geschlossen: Antworten ist nicht mehr möglich.", s_saved:"✔ Antwort gespeichert", s_err:"Speichern nicht möglich: Verbindung prüfen und erneut versuchen.", s_none:"Kein Name gefunden." });
 // chiave del bambino per il sondaggio: identica a sondK() nell'app
 function sondK(n){ return String(n||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’`´]/g,"").replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,70); }
 function leggiFigli(){ try{ const a = JSON.parse(localStorage.getItem("genitori_figli") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
@@ -664,13 +664,51 @@ async function avviaSondaggio(sid){
     db = getFirestore(initializeApp(firebaseConfig));
     const sn = await getDoc(doc(db, "genitori", "sond-" + sid));
     if(!sn.exists()){ errore("s_na"); return; }
-    const P = sn.data(), atleti = Array.isArray(P.atleti) ? P.atleti : [], risp = {};
+    const P = sn.data(), atleti = Array.isArray(P.atleti) ? P.atleti : [], risp = {}, opzioni = Array.isArray(P.opzioni) ? P.opzioni : [], multi = opzioni.length > 0, espansi = new Set();
     const mie = leggiFigli();
+    if(multi) atleti.forEach(a=>{ if(mie.includes(a.k)) espansi.add(a.k); });
     await Promise.all(atleti.filter(a=>mie.includes(a.k)).map(async a=>{
-      try{ const x = await getDoc(doc(db, "risposte", sid + "__" + a.k)); if(x.exists()) risp[a.k] = x.data().r; }catch(e){}
+      try{ const x = await getDoc(doc(db, "risposte", sid + "__" + a.k)); if(x.exists()) risp[a.k] = multi ? (x.data().o || {}) : x.data().r; }catch(e){}
     }));
     let filtro = "", msg = "", msgErr = false, lista = null, nota = null;
+    function bottoni(parent, valore, onScelta){
+      [["si", "s_yes", "#1E8E4E"], ["no", "s_no", "#C0392B"]].forEach(([v, k, col])=>{
+        const b = el("button", "", t(k)), on = valore === v;
+        b.style.cssText = "min-width:64px; padding:10px 12px; border-radius:12px; font:inherit; font-weight:800; font-size:15px; cursor:pointer; border:2px solid " + col + "; background:" + (on ? col : "#fff") + "; color:" + (on ? "#fff" : col) + ";";
+        if(P.aperto === false) b.disabled = true;
+        b.addEventListener("click", ()=>{ if(P.aperto !== false) onScelta(v); });
+        parent.append(b);
+      });
+    }
+    function rigaMulti(a){
+      const cur = risp[a.k] || {}, box = el("div", ""); box.style.cssText = "padding:6px 0; border-bottom:1px solid var(--border);";
+      const nSi = Object.values(cur).filter(x=>x === "si").length, nNo = Object.values(cur).filter(x=>x === "no").length;
+      const testa = el("button", "", ""); testa.style.cssText = "width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; background:none; border:none; padding:8px 0; font:inherit; font-weight:700; font-size:16px; text-align:left; cursor:pointer; color:inherit;";
+      const nm = el("span", "", a.n), st = el("span", "", (nSi ? "✅ " + nSi + " " : "") + (nNo ? "❌ " + nNo + " " : "") + (espansi.has(a.k) ? "▲" : "▼")); st.style.cssText = "font-size:14px; color:var(--soft); white-space:nowrap;";
+      testa.append(nm, st);
+      testa.addEventListener("click", ()=>{ if(espansi.has(a.k)) espansi.delete(a.k); else espansi.add(a.k); disegnaLista(); });
+      box.append(testa);
+      if(espansi.has(a.k)){
+        opzioni.forEach(o=>{
+          const r = el("div", "row"); r.style.gap = "8px";
+          const l = el("span", "", o.l); l.style.cssText = "flex:1; font-weight:600;";
+          r.append(l);
+          bottoni(r, cur[o.id], async v=>{
+            const nuovo = Object.assign({}, risp[a.k] || {}); nuovo[o.id] = v;
+            const rr = Object.values(nuovo).includes("si") ? "si" : "no";
+            try{
+              await setDoc(doc(db, "risposte", sid + "__" + a.k), { s:sid, k:a.k, n:a.n, r:rr, o:nuovo, t:Date.now() });
+              risp[a.k] = nuovo; ricordaFiglio(a.k); msg = t("s_saved") + " · " + a.n + " · " + o.l; msgErr = false;
+            }catch(e){ msg = t("s_err"); msgErr = true; }
+            disegnaLista();
+          });
+          box.append(r);
+        });
+      }
+      return box;
+    }
     function riga(a){
+      if(multi) return rigaMulti(a);
       const r = el("div", "row"); r.style.gap = "8px";
       const nm = el("span", "", a.n); nm.style.flex = "1"; nm.style.fontWeight = "700";
       r.append(nm);
@@ -694,6 +732,7 @@ async function avviaSondaggio(sid){
       const q = sondK(filtro).replace(/_/g, " ").trim();
       const ok = a=>!q || sondK(a.n).replace(/_/g, " ").includes(q);
       const mieA = atleti.filter(a=>mie.includes(a.k) || risp[a.k]).filter(ok), altri = atleti.filter(a=>!(mie.includes(a.k) || risp[a.k])).filter(ok);
+      if(multi) [...mieA, ...altri].forEach(a=>{ if(risp[a.k] && !espansi.has(a.k) && Object.keys(risp[a.k]).length && mie.includes(a.k)) espansi.add(a.k); });
       const frag = document.createDocumentFragment();
       if(msg){ const m = el("div", "trnote", msg); m.style.cssText = "font-weight:800; font-size:14px; margin:0 0 10px; color:" + (msgErr ? "#C0392B" : "#1E8E4E") + ";"; frag.append(m); }
       if(mieA.length){ frag.append(el("div", "sub", t("s_mine"))); const c = el("div", "card"); mieA.forEach(a=>c.append(riga(a))); frag.append(c); }
@@ -710,7 +749,7 @@ async function avviaSondaggio(sid){
       c.append(el("div", "name", P.titolo || ""));
       if(P.quando) c.append(el("div", "sub", P.quando));
       const dom = el("div", "detail", P.domanda || ""); dom.style.fontSize = "18px"; c.append(dom);
-      c.append(el("div", "sub", P.aperto === false ? t("s_closed") : t("s_help")));
+      c.append(el("div", "sub", P.aperto === false ? t("s_closed") : t(multi ? "s_help2" : "s_help")));
       frag.append(c);
       const inp = document.createElement("input");
       inp.type = "search"; inp.placeholder = t("s_search"); inp.value = filtro; inp.autocomplete = "off";
