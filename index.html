@@ -666,7 +666,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · Sondaggi con opzioni</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · Sondaggi modificabili</div>
 </div>
 
 <div class="savebar">
@@ -2299,7 +2299,7 @@ document.getElementById("trAddSave").addEventListener("click", ()=>{
 
 // ---------- SONDAGGI: un link unico per il gruppo WhatsApp, le risposte arrivano da sole ----------
 const sondRis = {}, sondStop = {}, sondErr = {}, sondPubFatta = {};
-let soOpen = null, soEsito = "";
+let soOpen = null, soEsito = "", soEdit = null;
 function soLista(){ if(!appState.sondaggi) appState.sondaggi = []; return appState.sondaggi.filter(q=>q.st === currentSeasonId); }
 function sondK(p){ return normNome(p.cognome + " " + p.nome).replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70); }
 function sondLink(sid){ return new URL("genitori.html", location.href).href + "?s=" + sid; }
@@ -2326,8 +2326,8 @@ function sondAvvia(q){
     sondStop[sid] = window.cloudSond.ascolta(sid, arr=>{
       const m = {}; arr.forEach(x=>{ if(x && x.k) m[x.k] = x; });
       sondRis[sid] = m; sondErr[sid] = "";
-      if(currentView === "sondaggi") renderSondaggi();
-    }, e=>{ sondErr[sid] = "Non riesco a leggere le risposte (serve Internet)."; if(currentView === "sondaggi") renderSondaggi(); });
+      if(currentView === "sondaggi" && !soEdit) renderSondaggi();
+    }, e=>{ sondErr[sid] = "Non riesco a leggere le risposte (serve Internet)."; if(currentView === "sondaggi" && !soEdit) renderSondaggi(); });
   }catch(e){ sondErr[sid] = "Non riesco a leggere le risposte."; }
 }
 function sondConta(q){
@@ -2360,7 +2360,18 @@ function renderSondaggi(){
       const lista = (tit, arr, col)=>`<div style="margin-top:6px;"><b style="color:${col};">${tit} (${arr.length})</b>${arr.length ? ": " + arr.map(skEsc).join(", ") : ""}</div>`;
       const bt = (az, txt)=>`<button class="quick-day-btn" data-soaz="${az}:${q.id}" style="flex:1 1 45%;">${txt}</button>`;
       const g = soGara(q);
-      body = `<div style="margin:10px 0 6px; padding:10px 12px; background:#FFF8E1; border-radius:10px; font-size:13px; line-height:1.45;">`
+      const gg0 = gareLive().filter(x=>x.tipo !== "festa").slice().sort((a,b)=>a.d.localeCompare(b.d));
+      const inS = "width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); font-size:14px; margin-bottom:8px; font-family:inherit; background:#fff;";
+      const formMod = soEdit === q.id ? `<div style="margin:10px 0; padding:12px; background:#fff; border:1px solid var(--border); border-radius:12px;">`
+        + `<div style="font-weight:800; margin-bottom:8px;">✏️ Modifica sondaggio</div>`
+        + `<label class="sk-lbl">Titolo</label><input id="soEdTitolo" value="${skEsc(q.titolo)}" style="${inS}">`
+        + `<label class="sk-lbl">Domanda</label><input id="soEdDomanda" value="${skEsc(q.domanda || "Viene?")}" style="${inS}">`
+        + `<label class="sk-lbl">Opzioni, una per riga (vuoto = semplice Sì / No)</label><textarea id="soEdOpz" rows="5" style="${inS}">${skEsc((q.opzioni || []).map(o=>o.l).join("\n"))}</textarea>`
+        + `<div style="font-size:12px; color:var(--ink-soft); margin:-2px 0 8px; line-height:1.4;">Se cambi solo il nome di un giorno le risposte restano. Se togli un giorno, le sue risposte non si vedono più. Chi ha già risposto Sì / No semplice, aggiungendo i giorni dovrà rispondere di nuovo.</div>`
+        + `<label class="sk-lbl">Gara collegata</label><select id="soEdGara" style="${inS}"><option value="">Nessuna gara</option>${gg0.map(x=>`<option value="${skEsc(x.id)}"${x.id === q.garaId ? " selected" : ""}>${skEsc(x.titolo)} · ${skEsc(gaQuando(x))}</option>`).join("")}</select>`
+        + `<div id="soEdErr" class="form-error"></div>`
+        + `<div style="display:flex; gap:8px;"><button class="quick-day-btn" data-soaz="salva:${q.id}" style="flex:1;">💾 Salva</button><button class="quick-day-btn" data-soaz="annulla:${q.id}" style="flex:1;">Annulla</button></div></div>` : "";
+      body = formMod + `<div style="margin:10px 0 6px; padding:10px 12px; background:#FFF8E1; border-radius:10px; font-size:13px; line-height:1.45;">`
         + `<div style="font-weight:800; font-size:14px;">${skEsc(q.domanda || "Viene?")} · ✅ ${c.si.length} · ❌ ${c.no.length} · ⏳ ${c.man.length}</div>`
         + (sondErr[q.id] ? `<div style="color:#C0392B; margin-top:4px;">${skEsc(sondErr[q.id])}</div>` : "")
         + (c.giorni.length
@@ -2372,6 +2383,7 @@ function renderSondaggi(){
         + (soEsito && soOpen === q.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:8px; padding:10px 12px; border-radius:10px; background:#E8F5E9;">${soEsito}</div>` : "")
         + `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">`
         + bt("invia", "📲 Manda al gruppo")
+        + (vistaArchivio() ? "" : bt("modifica", "✏️ Modifica"))
         + ((q.opzioni || []).length ? bt("copia", "📋 Copia elenco per giorno") : "")
         + (g && !vistaArchivio() ? bt("applica", ((q.opzioni || []).length ? "✅ Segna presenti chi viene almeno un giorno" : "✅ Segna presenti i Sì") + " (" + skEsc(g.titolo) + ")") : "")
         + (vistaArchivio() ? "" : bt(aperto ? "chiudi" : "apri", aperto ? "🔒 Chiudi" : "🔓 Riapri") + bt("elimina", "🗑️ Elimina"))
@@ -2415,6 +2427,38 @@ document.getElementById("soList").addEventListener("click", async e=>{
     renderSondaggi(); return;
   }
   if(vistaArchivio()) return;
+  if(az === "modifica"){ soEdit = q.id; renderSondaggi(); return; }
+  if(az === "annulla"){ soEdit = null; renderSondaggi(); return; }
+  if(az === "salva"){
+    const err = document.getElementById("soEdErr"), titolo = document.getElementById("soEdTitolo").value.trim();
+    if(!titolo){ err.textContent = "Inserisci il titolo."; err.classList.add("show"); return; }
+    if(!window.cloudSond || !navigator.onLine){ err.textContent = "Per salvare serve Internet."; err.classList.add("show"); return; }
+    const righe = document.getElementById("soEdOpz").value.split("\n").map(x=>x.trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+    // identificativi: stessa etichetta = stessa opzione; se cambia solo il nome di una riga (stesso numero di righe) l'opzione resta;
+    // una riga davvero nuova prende un identificativo mai usato prima, così non eredita risposte vecchie
+    const vecchie = (q.opzioni || []).slice(), usate = new Set(), storico = new Set([...(q.idUsati || []), ...vecchie.map(o=>o.id)]);
+    const nuove = righe.map(l=>{
+      const m = vecchie.find(o=>!usate.has(o.id) && o.l.toLowerCase() === l.toLowerCase());
+      if(m){ usate.add(m.id); return { id:m.id, l }; }
+      return { id:null, l };
+    });
+    nuove.forEach((o, i)=>{
+      if(o.id || righe.length !== vecchie.length) return;
+      const v = vecchie[i]; if(v && !usate.has(v.id)){ o.id = v.id; usate.add(v.id); }
+    });
+    for(const o of nuove){
+      if(o.id) continue;
+      let n = null;
+      for(let i = 1; i <= 10; i++){ const k = "o" + i; if(!storico.has(k) && !usate.has(k)){ n = k; break; } }
+      if(!n){ for(let i = 1; i <= 10; i++){ const k = "o" + i; if(!usate.has(k)){ n = k; break; } } }
+      o.id = n; usate.add(n); storico.add(n);
+    }
+    const salva = { titolo:q.titolo, domanda:q.domanda, opzioni:q.opzioni, garaId:q.garaId, idUsati:q.idUsati };
+    q.titolo = titolo; q.domanda = document.getElementById("soEdDomanda").value.trim() || "Viene?"; q.opzioni = nuove; q.idUsati = Array.from(storico); q.garaId = document.getElementById("soEdGara").value;
+    try{ await sondPubblica(q); }
+    catch(e2){ Object.assign(q, salva); err.textContent = "Non sono riuscito a pubblicare: controlla la connessione."; err.classList.add("show"); return; }
+    soEdit = null; soEsito = "✅ Sondaggio aggiornato: il link resta lo stesso."; saveData(); renderSondaggi(); return;
+  }
   if(az === "applica"){
     const g = soGara(q); if(!g) return;
     const r = sondRis[q.id] || {}, set = new Set((g.presenti || []).map(normNome));
