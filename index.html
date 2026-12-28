@@ -280,6 +280,7 @@
     <button class="home-btn" data-go="skiroom"><span class="ico">🎿</span><b>Ski room</b><small>sciolina e lamine</small></button>
     <button class="home-btn" data-go="rubrica"><span class="ico">📇</span><b>Rubrica</b><small>contatti</small></button>
     <button class="home-btn" data-go="gare"><span class="ico">🏁</span><b>Gare</b><small>calendario</small></button>
+    <button class="home-btn" data-go="sondaggi"><span class="ico">📣</span><b>Sondaggi</b><small>chi viene, risposte dai genitori</small></button>
     <button class="home-btn" data-go="trasferte"><span class="ico">🚌</span><b>Trasferte</b><small>soldi e chi ha pagato</small></button>
     <button class="home-btn" id="homeNuovaStag" style="grid-column:1 / -1; flex-direction:row; justify-content:center; padding:14px; gap:10px;"><span class="ico" style="font-size:26px;">🆕</span><b>Nuova stagione</b></button>
     <div id="homeStagVecchie" style="grid-column:1 / -1; display:none; background:#fff; border:1px solid var(--border); border-radius:16px; padding:12px 14px;">
@@ -517,6 +518,23 @@
   <div class="list" id="trList"></div>
 </div>
 
+<!-- SONDAGGI -->
+<div id="sondaggiView" style="display:none;">
+  <div class="add-bar">
+    <button class="add-toggle" id="soAddToggle">+ Nuovo sondaggio</button>
+    <div class="add-form" id="soAddForm">
+      <input id="soAddTitolo" placeholder="Titolo (es. Gara di domenica)">
+      <input id="soAddDomanda" placeholder="Domanda" value="Viene?">
+      <label class="sk-lbl">Collega a una gara (facoltativo: serve per segnare le presenze)</label>
+      <select id="soAddGara" style="width:100%; padding:11px 12px; border-radius:10px; border:1px solid var(--border); font-size:15px; background:#fff; margin-bottom:8px;"></select>
+      <div class="form-error" id="soAddError">Inserisci il titolo.</div>
+      <button class="save" id="soAddSave">Crea sondaggio</button>
+    </div>
+  </div>
+  <div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin:4px 4px 10px;">Mandi un solo link al gruppo WhatsApp: i genitori cercano il nome del bambino e toccano Sì o No. Le risposte arrivano qui da sole.</div>
+  <div class="list" id="soList"></div>
+</div>
+
 <!-- GARE -->
 <div id="gareView" style="display:none;">
   <div class="segmented" id="gareTabs">
@@ -645,7 +663,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · sondaggio gare</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · sezione Sondaggi</div>
 </div>
 
 <div class="savebar">
@@ -1862,14 +1880,14 @@ document.getElementById("homeStagTorna").addEventListener("click", ()=>{ if(seas
 function render(){
   renderSeasonChips();
   computeSummary();
-  ["home","registra","persone","giorni","attrezzatura","skiroom","rubrica","gare","trasferte"].forEach(v=>{ document.getElementById(v+"View").style.display = currentView===v ? "block" : "none"; });
+  ["home","registra","persone","giorni","attrezzatura","skiroom","rubrica","gare","trasferte","sondaggi"].forEach(v=>{ document.getElementById(v+"View").style.display = currentView===v ? "block" : "none"; });
   const inHome = currentView==="home", inPranzi = currentView==="registra" || currentView==="giorni";
   document.getElementById("backBar").style.display = inHome ? "none" : "";
-  document.getElementById("backTitle").textContent = { registra:"Pranzi", giorni:"Pranzi", persone:"Atleti", attrezzatura:"Schede", skiroom:"Ski room", rubrica:"Rubrica", gare:"Gare", trasferte:"Trasferte" }[currentView] || "";
+  document.getElementById("backTitle").textContent = { registra:"Pranzi", giorni:"Pranzi", persone:"Atleti", attrezzatura:"Schede", skiroom:"Ski room", rubrica:"Rubrica", gare:"Gare", trasferte:"Trasferte", sondaggi:"Sondaggi" }[currentView] || "";
   document.getElementById("pranziTabs").style.display = inPranzi ? "" : "none";
   document.getElementById("statsBox").style.display = inPranzi ? "" : "none";
   document.getElementById("seasonBlock").style.display = ["registra","giorni","persone","skiroom","attrezzatura","gare","trasferte"].includes(currentView) ? "block" : "none";
-  { const solo = ["attrezzatura","gare","trasferte"].includes(currentView);
+  { const solo = ["attrezzatura","gare","trasferte","sondaggi"].includes(currentView);
     ["seasonAddToggle","seasonForm"].forEach(i=>{ const e = document.getElementById(i); if(e) e.style.display = "none"; });   // "Nuova stagione" solo dalla home
     { const e = document.getElementById("seasonBtns"); if(e) e.style.display = solo ? "none" : ""; }
     { const e = document.getElementById("seasonDelBtn"); if(e) e.style.display = "none"; }   // l'eliminazione delle stagioni si fa solo dalla home
@@ -1889,6 +1907,7 @@ function render(){
   else if(currentView==="rubrica") renderRubrica();
   else if(currentView==="gare") renderGare();
   else if(currentView==="trasferte") renderTrasferte();
+  else if(currentView==="sondaggi") renderSondaggi();
   else renderSkiroom();
 }
 
@@ -2273,6 +2292,129 @@ document.getElementById("trAddSave").addEventListener("click", ()=>{
   appState.trasferte.push({ id, st: currentSeasonId, nome, data:"", costo:"", quota:"", vengono:[], paganti:[] });
   inp.value = ""; document.getElementById("trAddForm").classList.remove("open");
   trOpen = id; trCerca = ""; saveData(); renderTrasferte();
+});
+
+// ---------- SONDAGGI: un link unico per il gruppo WhatsApp, le risposte arrivano da sole ----------
+const sondRis = {}, sondStop = {}, sondErr = {}, sondPubFatta = {};
+let soOpen = null, soEsito = "";
+function soLista(){ if(!appState.sondaggi) appState.sondaggi = []; return appState.sondaggi.filter(q=>q.st === currentSeasonId); }
+function sondK(p){ return normNome(p.cognome + " " + p.nome).replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70); }
+function sondLink(sid){ return new URL("genitori.html", location.href).href + "?s=" + sid; }
+function soGara(q){ return q.garaId ? gareLive().find(x=>x.id===q.garaId) || null : null; }
+function sondQuando(q){ const g = soGara(q); return g ? gaQuando(g) : ""; }
+function sondTesto(q){
+  const quando = sondQuando(q);
+  return "⛷️ Sci Club Limone – " + q.titolo + (quando ? " (" + quando + ")" : "") + "\n" + (q.domanda || "Viene?") + "\nRispondete qui: cercate il nome del vostro bambino e toccate Sì o No.\n" + sondLink(q.id);
+}
+function sondDati(q){
+  return { v:1, titolo:q.titolo, quando:sondQuando(q), domanda:q.domanda || "Viene?", aperto:q.aperto !== false,
+    atleti:trBambini().map(p=>({ k:sondK(p), n:p.cognome + " " + p.nome })), aggiornato:new Date().toISOString() };
+}
+async function sondPubblica(q){
+  if(!window.cloudSond) throw new Error("serve la connessione");
+  await window.cloudSond.pubblica(q.id, sondDati(q));
+}
+function sondAvvia(q){
+  const sid = q.id;
+  if(!window.cloudSond) return;
+  if(!sondPubFatta[sid] && !vistaArchivio()){ sondPubFatta[sid] = true; sondPubblica(q).catch(()=>{ sondPubFatta[sid] = false; }); }
+  if(sondStop[sid]) return;
+  try{
+    sondStop[sid] = window.cloudSond.ascolta(sid, arr=>{
+      const m = {}; arr.forEach(x=>{ if(x && x.k) m[x.k] = x; });
+      sondRis[sid] = m; sondErr[sid] = "";
+      if(currentView === "sondaggi") renderSondaggi();
+    }, e=>{ sondErr[sid] = "Non riesco a leggere le risposte (serve Internet)."; if(currentView === "sondaggi") renderSondaggi(); });
+  }catch(e){ sondErr[sid] = "Non riesco a leggere le risposte."; }
+}
+function sondConta(q){
+  const r = sondRis[q.id] || {}, si = [], no = [], man = [];
+  trBambini().forEach(p=>{ const x = r[sondK(p)], nm = p.cognome + " " + p.nome; (x && x.r === "si" ? si : x && x.r === "no" ? no : man).push(nm); });
+  return { si, no, man };
+}
+function soSelGare(){
+  const el = document.getElementById("soAddGara"); if(!el) return;
+  const oggi = todayISO(0), gg = gareLive().filter(g=>g.tipo !== "festa").slice().sort((a,b)=>a.d.localeCompare(b.d));
+  el.innerHTML = '<option value="">Nessuna gara</option>' + gg.map(g=>`<option value="${skEsc(g.id)}">${skEsc(g.titolo)} · ${skEsc(gaQuando(g))}</option>`).join("");
+}
+function renderSondaggi(){
+  const box = document.getElementById("soList"), lista = soLista().slice().sort((a,b)=>(b.creato||"").localeCompare(a.creato||""));
+  soSelGare();
+  if(!lista.length){ box.innerHTML = '<div class="empty">Nessun sondaggio: tocca “+ Nuovo sondaggio”.</div>'; return; }
+  box.innerHTML = lista.map(q=>{
+    const open = soOpen === q.id, aperto = q.aperto !== false;
+    if(open) sondAvvia(q);
+    const c = open ? sondConta(q) : null, r = sondRis[q.id] || {};
+    const nSi = Object.values(r).filter(x=>x.r === "si").length, nNo = Object.values(r).filter(x=>x.r === "no").length;
+    const sub = (aperto ? "aperto" : "chiuso") + (sondQuando(q) ? " · " + sondQuando(q) : "") + (sondRis[q.id] ? " · ✅ " + nSi + " · ❌ " + nNo : "");
+    let body = "";
+    if(open){
+      const lista = (tit, arr, col)=>`<div style="margin-top:6px;"><b style="color:${col};">${tit} (${arr.length})</b>${arr.length ? ": " + arr.map(skEsc).join(", ") : ""}</div>`;
+      const bt = (az, txt)=>`<button class="quick-day-btn" data-soaz="${az}:${q.id}" style="flex:1 1 45%;">${txt}</button>`;
+      const g = soGara(q);
+      body = `<div style="margin:10px 0 6px; padding:10px 12px; background:#FFF8E1; border-radius:10px; font-size:13px; line-height:1.45;">`
+        + `<div style="font-weight:800; font-size:14px;">${skEsc(q.domanda || "Viene?")} · ✅ ${c.si.length} · ❌ ${c.no.length} · ⏳ ${c.man.length}</div>`
+        + (sondErr[q.id] ? `<div style="color:#C0392B; margin-top:4px;">${skEsc(sondErr[q.id])}</div>` : "")
+        + lista("✅ Sì", c.si, "#1E8E4E") + lista("❌ No", c.no, "#C0392B") + lista("⏳ Mancano", c.man, "#8A6D00") + `</div>`
+        + (soEsito && soOpen === q.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:8px; padding:10px 12px; border-radius:10px; background:#E8F5E9;">${soEsito}</div>` : "")
+        + `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">`
+        + bt("invia", "📲 Manda al gruppo")
+        + (g && !vistaArchivio() ? bt("applica", "✅ Segna presenti i Sì (" + skEsc(g.titolo) + ")") : "")
+        + (vistaArchivio() ? "" : bt(aperto ? "chiudi" : "apri", aperto ? "🔒 Chiudi" : "🔓 Riapri") + bt("elimina", "🗑️ Elimina"))
+        + `</div>`
+        + (!g ? `<div style="font-size:12px; color:var(--ink-soft);">Per segnare le presenze in automatico, crea il sondaggio collegandolo a una gara.</div>` : "");
+    }
+    return `<div class="sk-card"><button class="sk-head" data-soopen="${q.id}"><div><div class="sk-name">${skEsc(q.titolo)}</div><div class="sk-sub">${skEsc(sub)}</div></div><span>${open ? "▲" : "▼"}</span></button>${open ? `<div style="padding:0 14px 14px;">${body}</div>` : ""}</div>`;
+  }).join("");
+}
+document.getElementById("soAddToggle").addEventListener("click", ()=>{ soSelGare(); document.getElementById("soAddForm").classList.toggle("open"); });
+document.getElementById("soAddSave").addEventListener("click", async ()=>{
+  const titolo = document.getElementById("soAddTitolo").value.trim(), domanda = document.getElementById("soAddDomanda").value.trim() || "Viene?";
+  const garaId = document.getElementById("soAddGara").value, err = document.getElementById("soAddError");
+  if(!titolo){ err.textContent = "Inserisci il titolo."; err.classList.add("show"); return; }
+  if(vistaArchivio()) return;
+  if(!window.cloudSond || !navigator.onLine){ err.textContent = "Per creare il sondaggio serve Internet."; err.classList.add("show"); return; }
+  err.classList.remove("show");
+  const q = { id:(Math.random().toString(36) + "00000000").slice(2, 10), st:currentSeasonId, titolo, domanda, garaId:garaId || "", aperto:true, creato:todayISO(0) };
+  try{ await sondPubblica(q); }
+  catch(e){ err.textContent = "Non sono riuscito a pubblicare: controlla la connessione e che le regole di Firebase siano aggiornate."; err.classList.add("show"); return; }
+  if(!appState.sondaggi) appState.sondaggi = [];
+  appState.sondaggi.push(q); sondPubFatta[q.id] = true;
+  document.getElementById("soAddTitolo").value = ""; document.getElementById("soAddForm").classList.remove("open");
+  soOpen = q.id; soEsito = ""; saveData(); renderSondaggi();
+});
+document.getElementById("soList").addEventListener("click", async e=>{
+  const op = e.target.closest("[data-soopen]");
+  if(op){ soOpen = soOpen === op.dataset.soopen ? null : op.dataset.soopen; soEsito = ""; renderSondaggi(); return; }
+  const b = e.target.closest("[data-soaz]"); if(!b) return;
+  const [az, sid] = b.dataset.soaz.split(":"), q = soLista().find(x=>x.id === sid); if(!q) return;
+  if(az === "invia"){
+    const txt = sondTesto(q);
+    try{ if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{}); }catch(err){}
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+    return;
+  }
+  if(vistaArchivio()) return;
+  if(az === "applica"){
+    const g = soGara(q); if(!g) return;
+    const r = sondRis[q.id] || {}, set = new Set((g.presenti || []).map(normNome));
+    let si = 0, no = 0;
+    trBambini().forEach(p=>{ const x = r[sondK(p)], k = normNome(p.cognome + " " + p.nome); if(x && x.r === "si"){ set.add(k); si++; } else if(x && x.r === "no"){ set.delete(k); no++; } });
+    g.presenti = trBambini().map(p=>p.cognome + " " + p.nome).filter(nm=>set.has(normNome(nm)));
+    soEsito = "✅ Nella gara “" + skEsc(g.titolo) + "” segnati presenti " + si + " atleti" + (no ? ", tolti " + no + " che hanno risposto No" : "") + ". Chi non ha risposto non è stato toccato.";
+    saveData(); renderSondaggi(); return;
+  }
+  if(az === "chiudi" || az === "apri"){
+    const prima = q.aperto !== false; q.aperto = az === "apri";
+    try{ await sondPubblica(q); }catch(err){ q.aperto = prima; alert("Serve Internet per cambiare lo stato del sondaggio."); return; }
+    saveData(); renderSondaggi(); return;
+  }
+  if(az === "elimina"){
+    if(!confirm("Eliminare il sondaggio “" + q.titolo + "”? Le presenze già segnate nelle gare restano.")) return;
+    try{ if(sondStop[sid]){ sondStop[sid](); delete sondStop[sid]; } if(window.cloudSond) await window.cloudSond.elimina(sid); }catch(err){}
+    appState.sondaggi = (appState.sondaggi || []).filter(x=>x.id !== sid); if(soOpen === sid) soOpen = null;
+    saveData(); renderSondaggi();
+  }
 });
 
 // ---------- SKI ROOM ----------
@@ -3397,97 +3539,10 @@ function renderGare(){
   }).join("");
 }
 // presenze alla gara: elenco di chi ha detto sì nel sondaggio (testo incollato o screenshot), da spuntare e correggere a mano
-// ---- sondaggio "chi viene": un link unico per il gruppo WhatsApp, le risposte arrivano da sole ----
-const sondRis = {}, sondStop = {}, sondErr = {}, sondPubFatta = {};
-function sondK(p){ return normNome(p.cognome + " " + p.nome).replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70); }
-function sondLink(sid){ return new URL("genitori.html", location.href).href + "?s=" + sid; }
-function sondTesto(g){
-  const q = "Viene a " + g.titolo + "?";
-  return "⛷️ Sci Club Limone – " + q + "\n" + gaQuando(g) + "\nRispondete qui (basta un tocco, cercate il nome del vostro bambino e toccate Sì o No):\n" + sondLink(g.sondaggio.id);
-}
-function sondDati(g){
-  return { v:1, titolo:g.titolo, quando:gaQuando(g), domanda:"Viene alla gara?", aperto:g.sondaggio.aperto !== false,
-    atleti:trBambini().map(p=>({ k:sondK(p), n:p.cognome + " " + p.nome })), aggiornato:new Date().toISOString() };
-}
-async function sondPubblica(g){
-  if(!window.cloudSond) throw new Error("serve la connessione");
-  await window.cloudSond.pubblica(g.sondaggio.id, sondDati(g));
-}
-function sondAvvia(g){
-  const sid = g.sondaggio.id;
-  if(!window.cloudSond){ return; }
-  if(!sondPubFatta[sid]){ sondPubFatta[sid] = true; sondPubblica(g).catch(()=>{ sondPubFatta[sid] = false; }); }
-  if(sondStop[sid]) return;
-  try{
-    sondStop[sid] = window.cloudSond.ascolta(sid, arr=>{
-      const m = {}; arr.forEach(x=>{ if(x && x.k) m[x.k] = x; });
-      sondRis[sid] = m; sondErr[sid] = "";
-      if(!gaIncolla) renderGare();
-    }, e=>{ sondErr[sid] = "Non riesco a leggere le risposte (serve Internet e l'accesso)."; });
-  }catch(e){ sondErr[sid] = "Non riesco a leggere le risposte."; }
-}
-function sondConta(g){
-  const r = sondRis[g.sondaggio.id] || {}, si = [], no = [], man = [];
-  trBambini().forEach(p=>{ const x = r[sondK(p)], nm = p.cognome + " " + p.nome; (x && x.r === "si" ? si : x && x.r === "no" ? no : man).push(nm); });
-  return { si, no, man };
-}
-function gaBloccoSond(g){
-  if(!g.sondaggio) return vistaArchivio() ? "" : `<button class="quick-day-btn" data-gasond="new:${g.id}" style="width:100%; margin:14px 0 0;">📣 Chiedi chi viene (link per il gruppo)</button>`;
-  sondAvvia(g);
-  const c = sondConta(g), aperto = g.sondaggio.aperto !== false, sid = g.sondaggio.id;
-  const lista = (tit, arr, col)=>`<div style="margin-top:6px;"><b style="color:${col};">${tit} (${arr.length})</b>${arr.length ? ": " + arr.map(skEsc).join(", ") : ""}</div>`;
-  const bt = (az, txt)=>`<button class="quick-day-btn" data-gasond="${az}:${g.id}" style="flex:1 1 45%;">${txt}</button>`;
-  return `<div style="margin:14px 0 6px; padding:10px 12px; background:#FFF8E1; border-radius:10px; font-size:13px; line-height:1.45;">`
-    + `<div style="font-weight:800; font-size:14px;">📣 Sondaggio ${aperto ? "aperto" : "chiuso"} · ✅ ${c.si.length} · ❌ ${c.no.length} · ⏳ ${c.man.length}</div>`
-    + (sondErr[sid] ? `<div style="color:#C0392B; margin-top:4px;">${skEsc(sondErr[sid])}</div>` : "")
-    + lista("✅ Sì", c.si, "#1E8E4E") + lista("❌ No", c.no, "#C0392B") + lista("⏳ Mancano", c.man, "#8A6D00")
-    + `</div><div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">`
-    + bt("invia", "📲 Manda al gruppo") + bt("applica", "✅ Segna presenti i Sì")
-    + (vistaArchivio() ? "" : bt(aperto ? "chiudi" : "apri", aperto ? "🔒 Chiudi" : "🔓 Riapri") + bt("elimina", "🗑️ Elimina sondaggio"))
-    + `</div>`;
-}
-document.getElementById("gaList").addEventListener("click", async e=>{
-  const b = e.target.closest("[data-gasond]"); if(!b) return;
-  const [az, gid] = b.dataset.gasond.split(":"), g = gare().find(x=>x.id===gid); if(!g) return;
-  if(az === "invia"){
-    const txt = sondTesto(g);
-    try{ if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{}); }catch(err){}
-    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
-    return;
-  }
-  if(vistaArchivio()) return;
-  if(az === "new"){
-    if(!window.cloudSond || !navigator.onLine){ alert("Per creare il sondaggio serve Internet."); return; }
-    g.sondaggio = { id:(Math.random().toString(36) + "00000000").slice(2, 10), aperto:true, creato:todayISO(0) };
-    try{ await sondPubblica(g); sondPubFatta[g.sondaggio.id] = true; }
-    catch(err){ delete g.sondaggio; alert("Non sono riuscito a pubblicare il sondaggio: controlla la connessione e che le regole di Firebase siano aggiornate."); return; }
-    saveData(); renderGare(); return;
-  }
-  if(!g.sondaggio) return;
-  if(az === "applica"){
-    const r = sondRis[g.sondaggio.id] || {}, set = new Set((g.presenti || []).map(normNome));
-    let si = 0, no = 0;
-    trBambini().forEach(p=>{ const x = r[sondK(p)], k = normNome(p.cognome + " " + p.nome); if(x && x.r === "si"){ set.add(k); si++; } else if(x && x.r === "no"){ set.delete(k); no++; } });
-    g.presenti = trBambini().map(p=>p.cognome + " " + p.nome).filter(nm=>set.has(normNome(nm)));
-    gaEsito = "✅ Dal sondaggio: segnati presenti " + si + " atleti" + (no ? ", tolti " + no + " che hanno risposto No" : "") + ". Chi non ha risposto non è stato toccato: controlla l'elenco qui sotto.";
-    saveData(); renderGare(); return;
-  }
-  if(az === "chiudi" || az === "apri"){
-    g.sondaggio.aperto = az === "apri";
-    try{ await sondPubblica(g); }catch(err){ g.sondaggio.aperto = az !== "apri"; alert("Serve Internet per cambiare lo stato del sondaggio."); return; }
-    saveData(); renderGare(); return;
-  }
-  if(az === "elimina"){
-    if(!confirm("Eliminare il sondaggio di questa gara? Le presenze già segnate restano.")) return;
-    const sid = g.sondaggio.id;
-    try{ if(sondStop[sid]){ sondStop[sid](); delete sondStop[sid]; } if(window.cloudSond) await window.cloudSond.elimina(sid); }catch(err){}
-    delete g.sondaggio; saveData(); renderGare();
-  }
-});
 function gaBloccoPresenze(g){
   const pres = new Set((g.presenti || []).map(normNome)), bambini = trBambini();
   const n = bambini.filter(p=>pres.has(normNome(p.cognome + " " + p.nome))).length;
-  return gaBloccoSond(g) + `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Presenti: ${n} su ${bambini.length} atleti</div>`
+  return `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Presenti: ${n} su ${bambini.length} atleti</div>`
     + `<button class="quick-day-btn" data-gaincolla="${g.id}" style="width:100%; margin-bottom:8px;">📋 Presenze dal sondaggio</button>`
     + (gaIncolla===g.id ? `<div style="margin-bottom:10px;"><div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:6px;">Incolla i nomi, oppure carica lo screenshot di chi ha votato <b>“Sì / Presente”</b> (uno screenshot per ogni risposta: non mettere insieme chi ha detto no).</div><textarea id="gaIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><label class="quick-day-btn" style="display:block; width:100%; margin-top:6px; text-align:center; cursor:pointer;">🖼 Carica o incolla uno screenshot<input type="file" accept="image/*" id="gaImg" style="display:none;"></label><div id="gaOcrMsg" style="font-size:12.5px; color:var(--ink-soft); min-height:16px; margin-top:4px;"></div><button class="quick-day-btn" data-gaapplica="${g.id}" style="width:100%; margin-top:6px;">Segna come presenti</button></div>` : "")
     + (gaEsito && gaOpen===g.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:#FFF8E1;">${gaEsito}</div>` : "")
@@ -4346,6 +4401,13 @@ function mergeState(b, l, r){
       else if(rx){ Object.keys(x).forEach(f=>{ if(JSON.stringify(x[f])!==JSON.stringify(bx[f])) rx[f] = x[f]; }); }
     });
     bR.forEach(x=>{ if(!lR.some(y=>y.id===x.id)) out.rubrica = out.rubrica.filter(y=>y.id!==x.id); }); }
+  { const bQ = b.sondaggi || [], lQ = l.sondaggi || []; out.sondaggi = out.sondaggi || [];
+    lQ.forEach(x=>{
+      const bx = bQ.find(y=>y.id===x.id), rx = out.sondaggi.find(y=>y.id===x.id);
+      if(!bx){ if(!rx) out.sondaggi.push(x); }
+      else if(rx){ Object.keys(x).forEach(f=>{ if(JSON.stringify(x[f])!==JSON.stringify(bx[f])) rx[f] = x[f]; }); }
+    });
+    bQ.forEach(x=>{ if(!lQ.some(y=>y.id===x.id)) out.sondaggi = out.sondaggi.filter(y=>y.id!==x.id); }); }
   if(JSON.stringify(l.calPdf) !== JSON.stringify(b.calPdf)) out.calPdf = l.calPdf;
   Object.keys(l.arch || {}).forEach(k=>{ out.arch = out.arch || {}; if(!out.arch[k]) out.arch[k] = l.arch[k]; });
   { const bi = b.linkInviati || {}, li = l.linkInviati || {}; out.linkInviati = out.linkInviati || {}; Object.keys(li).forEach(k=>{ if(bi[k]!==li[k]) out.linkInviati[k] = li[k]; }); }
