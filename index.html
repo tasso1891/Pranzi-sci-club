@@ -645,7 +645,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 27 dic · pallino obiettivo giallo</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · sondaggio gare</div>
 </div>
 
 <div class="savebar">
@@ -3397,10 +3397,97 @@ function renderGare(){
   }).join("");
 }
 // presenze alla gara: elenco di chi ha detto sì nel sondaggio (testo incollato o screenshot), da spuntare e correggere a mano
+// ---- sondaggio "chi viene": un link unico per il gruppo WhatsApp, le risposte arrivano da sole ----
+const sondRis = {}, sondStop = {}, sondErr = {}, sondPubFatta = {};
+function sondK(p){ return normNome(p.cognome + " " + p.nome).replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70); }
+function sondLink(sid){ return new URL("genitori.html", location.href).href + "?s=" + sid; }
+function sondTesto(g){
+  const q = "Viene a " + g.titolo + "?";
+  return "⛷️ Sci Club Limone – " + q + "\n" + gaQuando(g) + "\nRispondete qui (basta un tocco, cercate il nome del vostro bambino e toccate Sì o No):\n" + sondLink(g.sondaggio.id);
+}
+function sondDati(g){
+  return { v:1, titolo:g.titolo, quando:gaQuando(g), domanda:"Viene alla gara?", aperto:g.sondaggio.aperto !== false,
+    atleti:trBambini().map(p=>({ k:sondK(p), n:p.cognome + " " + p.nome })), aggiornato:new Date().toISOString() };
+}
+async function sondPubblica(g){
+  if(!window.cloudSond) throw new Error("serve la connessione");
+  await window.cloudSond.pubblica(g.sondaggio.id, sondDati(g));
+}
+function sondAvvia(g){
+  const sid = g.sondaggio.id;
+  if(!window.cloudSond){ return; }
+  if(!sondPubFatta[sid]){ sondPubFatta[sid] = true; sondPubblica(g).catch(()=>{ sondPubFatta[sid] = false; }); }
+  if(sondStop[sid]) return;
+  try{
+    sondStop[sid] = window.cloudSond.ascolta(sid, arr=>{
+      const m = {}; arr.forEach(x=>{ if(x && x.k) m[x.k] = x; });
+      sondRis[sid] = m; sondErr[sid] = "";
+      if(!gaIncolla) renderGare();
+    }, e=>{ sondErr[sid] = "Non riesco a leggere le risposte (serve Internet e l'accesso)."; });
+  }catch(e){ sondErr[sid] = "Non riesco a leggere le risposte."; }
+}
+function sondConta(g){
+  const r = sondRis[g.sondaggio.id] || {}, si = [], no = [], man = [];
+  trBambini().forEach(p=>{ const x = r[sondK(p)], nm = p.cognome + " " + p.nome; (x && x.r === "si" ? si : x && x.r === "no" ? no : man).push(nm); });
+  return { si, no, man };
+}
+function gaBloccoSond(g){
+  if(!g.sondaggio) return vistaArchivio() ? "" : `<button class="quick-day-btn" data-gasond="new:${g.id}" style="width:100%; margin:14px 0 0;">📣 Chiedi chi viene (link per il gruppo)</button>`;
+  sondAvvia(g);
+  const c = sondConta(g), aperto = g.sondaggio.aperto !== false, sid = g.sondaggio.id;
+  const lista = (tit, arr, col)=>`<div style="margin-top:6px;"><b style="color:${col};">${tit} (${arr.length})</b>${arr.length ? ": " + arr.map(skEsc).join(", ") : ""}</div>`;
+  const bt = (az, txt)=>`<button class="quick-day-btn" data-gasond="${az}:${g.id}" style="flex:1 1 45%;">${txt}</button>`;
+  return `<div style="margin:14px 0 6px; padding:10px 12px; background:#FFF8E1; border-radius:10px; font-size:13px; line-height:1.45;">`
+    + `<div style="font-weight:800; font-size:14px;">📣 Sondaggio ${aperto ? "aperto" : "chiuso"} · ✅ ${c.si.length} · ❌ ${c.no.length} · ⏳ ${c.man.length}</div>`
+    + (sondErr[sid] ? `<div style="color:#C0392B; margin-top:4px;">${skEsc(sondErr[sid])}</div>` : "")
+    + lista("✅ Sì", c.si, "#1E8E4E") + lista("❌ No", c.no, "#C0392B") + lista("⏳ Mancano", c.man, "#8A6D00")
+    + `</div><div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">`
+    + bt("invia", "📲 Manda al gruppo") + bt("applica", "✅ Segna presenti i Sì")
+    + (vistaArchivio() ? "" : bt(aperto ? "chiudi" : "apri", aperto ? "🔒 Chiudi" : "🔓 Riapri") + bt("elimina", "🗑️ Elimina sondaggio"))
+    + `</div>`;
+}
+document.getElementById("gaList").addEventListener("click", async e=>{
+  const b = e.target.closest("[data-gasond]"); if(!b) return;
+  const [az, gid] = b.dataset.gasond.split(":"), g = gare().find(x=>x.id===gid); if(!g) return;
+  if(az === "invia"){
+    const txt = sondTesto(g);
+    try{ if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{}); }catch(err){}
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+    return;
+  }
+  if(vistaArchivio()) return;
+  if(az === "new"){
+    if(!window.cloudSond || !navigator.onLine){ alert("Per creare il sondaggio serve Internet."); return; }
+    g.sondaggio = { id:(Math.random().toString(36) + "00000000").slice(2, 10), aperto:true, creato:todayISO(0) };
+    try{ await sondPubblica(g); sondPubFatta[g.sondaggio.id] = true; }
+    catch(err){ delete g.sondaggio; alert("Non sono riuscito a pubblicare il sondaggio: controlla la connessione e che le regole di Firebase siano aggiornate."); return; }
+    saveData(); renderGare(); return;
+  }
+  if(!g.sondaggio) return;
+  if(az === "applica"){
+    const r = sondRis[g.sondaggio.id] || {}, set = new Set((g.presenti || []).map(normNome));
+    let si = 0, no = 0;
+    trBambini().forEach(p=>{ const x = r[sondK(p)], k = normNome(p.cognome + " " + p.nome); if(x && x.r === "si"){ set.add(k); si++; } else if(x && x.r === "no"){ set.delete(k); no++; } });
+    g.presenti = trBambini().map(p=>p.cognome + " " + p.nome).filter(nm=>set.has(normNome(nm)));
+    gaEsito = "✅ Dal sondaggio: segnati presenti " + si + " atleti" + (no ? ", tolti " + no + " che hanno risposto No" : "") + ". Chi non ha risposto non è stato toccato: controlla l'elenco qui sotto.";
+    saveData(); renderGare(); return;
+  }
+  if(az === "chiudi" || az === "apri"){
+    g.sondaggio.aperto = az === "apri";
+    try{ await sondPubblica(g); }catch(err){ g.sondaggio.aperto = az !== "apri"; alert("Serve Internet per cambiare lo stato del sondaggio."); return; }
+    saveData(); renderGare(); return;
+  }
+  if(az === "elimina"){
+    if(!confirm("Eliminare il sondaggio di questa gara? Le presenze già segnate restano.")) return;
+    const sid = g.sondaggio.id;
+    try{ if(sondStop[sid]){ sondStop[sid](); delete sondStop[sid]; } if(window.cloudSond) await window.cloudSond.elimina(sid); }catch(err){}
+    delete g.sondaggio; saveData(); renderGare();
+  }
+});
 function gaBloccoPresenze(g){
   const pres = new Set((g.presenti || []).map(normNome)), bambini = trBambini();
   const n = bambini.filter(p=>pres.has(normNome(p.cognome + " " + p.nome))).length;
-  return `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Presenti: ${n} su ${bambini.length} atleti</div>`
+  return gaBloccoSond(g) + `<div style="margin:14px 0 6px; padding:10px 12px; background:var(--bg,#EEF3FF); border-radius:10px; font-size:13.5px; font-weight:700;">Presenti: ${n} su ${bambini.length} atleti</div>`
     + `<button class="quick-day-btn" data-gaincolla="${g.id}" style="width:100%; margin-bottom:8px;">📋 Presenze dal sondaggio</button>`
     + (gaIncolla===g.id ? `<div style="margin-bottom:10px;"><div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:6px;">Incolla i nomi, oppure carica lo screenshot di chi ha votato <b>“Sì / Presente”</b> (uno screenshot per ogni risposta: non mettere insieme chi ha detto no).</div><textarea id="gaIncollaTxt" class="sk-in" rows="6" placeholder="Incolla qui i nomi (uno per riga)…" style="resize:vertical;"></textarea><label class="quick-day-btn" style="display:block; width:100%; margin-top:6px; text-align:center; cursor:pointer;">🖼 Carica o incolla uno screenshot<input type="file" accept="image/*" id="gaImg" style="display:none;"></label><div id="gaOcrMsg" style="font-size:12.5px; color:var(--ink-soft); min-height:16px; margin-top:4px;"></div><button class="quick-day-btn" data-gaapplica="${g.id}" style="width:100%; margin-top:6px;">Segna come presenti</button></div>` : "")
     + (gaEsito && gaOpen===g.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:#FFF8E1;">${gaEsito}</div>` : "")
@@ -4154,7 +4241,7 @@ window.startApp = loadData;
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js";
-import {initializeFirestore,persistentLocalCache,doc,getDoc,onSnapshot,runTransaction,serverTimestamp,collection,getDocs,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+import {initializeFirestore,persistentLocalCache,doc,getDoc,onSnapshot,runTransaction,serverTimestamp,collection,getDocs,setDoc,deleteDoc,query,where} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCt9D9Uomu3rNhDq1qDICuWnUdZJjmLlow",
@@ -4355,6 +4442,11 @@ window.cloudTesti = {
 window.cloudSis = {
   async stato(){ const s = await getDoc(ref), c = await getDoc(doc(db, "pranzi", "conti-atleti")); return { stato: s.exists() ? s.data() : null, mail: c.exists() ? (c.data().mail || null) : null }; },
   async sci(){ const s = await getDoc(doc(db, "pranzi", "affitto-sci")); return s.exists() ? (s.data().items || []) : []; }
+};
+window.cloudSond = {
+  async pubblica(sid, dati){ await setDoc(doc(db, "genitori", "sond-" + sid), dati); },
+  async elimina(sid){ await deleteDoc(doc(db, "genitori", "sond-" + sid)); },
+  ascolta(sid, cb, err){ return onSnapshot(query(collection(db, "risposte"), where("s", "==", sid)), sn=>cb(sn.docs.map(d=>d.data())), e=>{ if(err) err(e); }); }
 };
 window.cloudGenitori = {
   async pubblica(tok, dati){ await setDoc(doc(db, "genitori", tok), dati); },

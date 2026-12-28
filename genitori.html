@@ -90,7 +90,7 @@
 <main id="out"><div class="card vuoto">Caricamento…</div></main>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
-import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCt9D9Uomu3rNhDq1qDICuWnUdZJjmLlow",
@@ -234,6 +234,14 @@ const T = {
     tr_fail:"Übersetzung nicht verfügbar, hier der Originaltext.", tr_show_orig:"Original anzeigen", tr_show_tr:"Übersetzung anzeigen"
   }
 };
+Object.assign(T.it, { s_na:"Sondaggio non trovato. Chiedi il link giusto a chi gestisce il club.", s_help:"Cerca il nome del tuo bambino e tocca Sì oppure No.", s_search:"Cerca il nome…", s_yes:"Sì", s_no:"No", s_mine:"I tuoi bambini", s_all:"Tutti gli atleti", s_closed:"Il sondaggio è chiuso: non si può più rispondere.", s_saved:"✔ Risposta salvata", s_err:"Non sono riuscito a salvare: controlla la connessione e riprova.", s_none:"Nessun nome trovato." });
+Object.assign(T.en, { s_na:"Poll not found. Please ask for the correct link.", s_help:"Search your child's name and tap Yes or No.", s_search:"Search name…", s_yes:"Yes", s_no:"No", s_mine:"Your children", s_all:"All athletes", s_closed:"This poll is closed: it is no longer possible to answer.", s_saved:"✔ Answer saved", s_err:"Could not save: check your connection and try again.", s_none:"No name found." });
+Object.assign(T.fr, { s_na:"Sondage introuvable. Demandez le bon lien.", s_help:"Cherchez le nom de votre enfant et touchez Oui ou Non.", s_search:"Chercher le nom…", s_yes:"Oui", s_no:"Non", s_mine:"Vos enfants", s_all:"Tous les athlètes", s_closed:"Le sondage est fermé : il n'est plus possible de répondre.", s_saved:"✔ Réponse enregistrée", s_err:"Enregistrement impossible : vérifiez la connexion et réessayez.", s_none:"Aucun nom trouvé." });
+Object.assign(T.de, { s_na:"Umfrage nicht gefunden. Bitte nach dem richtigen Link fragen.", s_help:"Namen Ihres Kindes suchen und Ja oder Nein antippen.", s_search:"Name suchen…", s_yes:"Ja", s_no:"Nein", s_mine:"Ihre Kinder", s_all:"Alle Athleten", s_closed:"Die Umfrage ist geschlossen: Antworten ist nicht mehr möglich.", s_saved:"✔ Antwort gespeichert", s_err:"Speichern nicht möglich: Verbindung prüfen und erneut versuchen.", s_none:"Kein Name gefunden." });
+// chiave del bambino per il sondaggio: identica a sondK() nell'app
+function sondK(n){ return String(n||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/['’`´]/g,"").replace(/[^A-Z0-9]+/g,"_").replace(/^_+|_+$/g,"").slice(0,70); }
+function leggiFigli(){ try{ const a = JSON.parse(localStorage.getItem("genitori_figli") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function ricordaFiglio(k){ if(!k) return; try{ const a = leggiFigli(); if(!a.includes(k)){ a.push(k); localStorage.setItem("genitori_figli", JSON.stringify(a.slice(-12))); } }catch(e){} }
 function langIniziale(){
   try{ const s = localStorage.getItem("genitori_lang"); if(s && T[s]) return s; }catch(e){}
   const l = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "it"])
@@ -636,7 +644,7 @@ function disegnaLingue(){
       lang = l; document.documentElement.lang = l;
       try{ localStorage.setItem("genitori_lang", l); }catch(e){}
       disegnaLingue();
-      if(ctx) disegna(); else if(erroreCorrente) errore(erroreCorrente); else out.replaceChildren(el("div", "card vuoto", t("loading")));
+      if(typeof sondRender === "function" && sondRender) sondRender(); else if(ctx) disegna(); else if(erroreCorrente) errore(erroreCorrente); else out.replaceChildren(el("div", "card vuoto", t("loading")));
     });
     box.append(b);
   });
@@ -647,7 +655,82 @@ out.replaceChildren(el("div", "card vuoto", t("loading")));
 
 // ---------- avvio ----------
 const token = new URLSearchParams(location.search).get("c");
-if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
+const sondId = new URLSearchParams(location.search).get("s");
+let sondRender = null;
+
+// ---------- SONDAGGIO (link unico per il gruppo) ----------
+async function avviaSondaggio(sid){
+  try{
+    db = getFirestore(initializeApp(firebaseConfig));
+    const sn = await getDoc(doc(db, "genitori", "sond-" + sid));
+    if(!sn.exists()){ errore("s_na"); return; }
+    const P = sn.data(), atleti = Array.isArray(P.atleti) ? P.atleti : [], risp = {};
+    const mie = leggiFigli();
+    await Promise.all(atleti.filter(a=>mie.includes(a.k)).map(async a=>{
+      try{ const x = await getDoc(doc(db, "risposte", sid + "__" + a.k)); if(x.exists()) risp[a.k] = x.data().r; }catch(e){}
+    }));
+    let filtro = "", msg = "", msgErr = false, lista = null, nota = null;
+    function riga(a){
+      const r = el("div", "row"); r.style.gap = "8px";
+      const nm = el("span", "", a.n); nm.style.flex = "1"; nm.style.fontWeight = "700";
+      r.append(nm);
+      [["si", "s_yes", "#1E8E4E"], ["no", "s_no", "#C0392B"]].forEach(([v, k, col])=>{
+        const b = el("button", "", t(k)), on = risp[a.k] === v;
+        b.style.cssText = "min-width:64px; padding:10px 12px; border-radius:12px; font:inherit; font-weight:800; font-size:15px; cursor:pointer; border:2px solid " + col + "; background:" + (on ? col : "#fff") + "; color:" + (on ? "#fff" : col) + ";";
+        if(P.aperto === false) b.disabled = true;
+        b.addEventListener("click", async ()=>{
+          if(P.aperto === false) return;
+          try{
+            await setDoc(doc(db, "risposte", sid + "__" + a.k), { s:sid, k:a.k, n:a.n, r:v, t:Date.now() });
+            risp[a.k] = v; ricordaFiglio(a.k); msg = t("s_saved") + " · " + a.n; msgErr = false;
+          }catch(e){ msg = t("s_err"); msgErr = true; }
+          disegnaLista();
+        });
+        r.append(b);
+      });
+      return r;
+    }
+    function disegnaLista(){
+      const q = sondK(filtro).replace(/_/g, " ").trim();
+      const ok = a=>!q || sondK(a.n).replace(/_/g, " ").includes(q);
+      const mieA = atleti.filter(a=>mie.includes(a.k) || risp[a.k]).filter(ok), altri = atleti.filter(a=>!(mie.includes(a.k) || risp[a.k])).filter(ok);
+      const frag = document.createDocumentFragment();
+      if(msg){ const m = el("div", "trnote", msg); m.style.cssText = "font-weight:800; font-size:14px; margin:0 0 10px; color:" + (msgErr ? "#C0392B" : "#1E8E4E") + ";"; frag.append(m); }
+      if(mieA.length){ frag.append(el("div", "sub", t("s_mine"))); const c = el("div", "card"); mieA.forEach(a=>c.append(riga(a))); frag.append(c); }
+      frag.append(el("div", "sub", t("s_all")));
+      const c2 = el("div", "card");
+      if(!altri.length && !mieA.length) c2.append(el("div", "vuoto", t("s_none")));
+      altri.forEach(a=>c2.append(riga(a)));
+      frag.append(c2);
+      lista.replaceChildren(frag);
+    }
+    sondRender = function(){
+      const frag = document.createDocumentFragment();
+      const c = el("div", "card");
+      c.append(el("div", "name", P.titolo || ""));
+      if(P.quando) c.append(el("div", "sub", P.quando));
+      const dom = el("div", "detail", P.domanda || ""); dom.style.fontSize = "18px"; c.append(dom);
+      c.append(el("div", "sub", P.aperto === false ? t("s_closed") : t("s_help")));
+      frag.append(c);
+      const inp = document.createElement("input");
+      inp.type = "search"; inp.placeholder = t("s_search"); inp.value = filtro; inp.autocomplete = "off";
+      inp.style.cssText = "width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--border); font:inherit; font-size:16px; margin-bottom:12px;";
+      inp.addEventListener("input", ()=>{ filtro = inp.value; disegnaLista(); });
+      frag.append(inp);
+      lista = el("div", ""); frag.append(lista);
+      out.replaceChildren(frag);
+      disegnaLista();
+    };
+    erroreCorrente = null;
+    sondRender();
+  }catch(e){
+    errore("loadErr");
+  }
+}
+
+if(sondId && /^[a-z0-9]{6,12}$/.test(sondId)){
+  await avviaSondaggio(sondId);
+} else if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
   errore("badLink");
 } else {
   try{
@@ -659,6 +742,7 @@ if(!token || !/^[A-Za-z0-9]{16,64}$/.test(token)){
     ]);
     if(!snap.exists()){ errore("inactive"); }
     else{
+      try{ ricordaFiglio(sondK(snap.data().nome)); }catch(e){}
       ctx = { d: snap.data(), snapGare, snapNum, token };
       erroreCorrente = null;
       disegna();
