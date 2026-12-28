@@ -666,7 +666,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · Sondaggi modificabili</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · elenco dei Sì</div>
 </div>
 
 <div class="savebar">
@@ -2299,7 +2299,7 @@ document.getElementById("trAddSave").addEventListener("click", ()=>{
 
 // ---------- SONDAGGI: un link unico per il gruppo WhatsApp, le risposte arrivano da sole ----------
 const sondRis = {}, sondStop = {}, sondErr = {}, sondPubFatta = {};
-let soOpen = null, soEsito = "", soEdit = null;
+let soOpen = null, soEsito = "", soEdit = null; const soElenco = new Set();
 function soLista(){ if(!appState.sondaggi) appState.sondaggi = []; return appState.sondaggi.filter(q=>q.st === currentSeasonId); }
 function sondK(p){ return normNome(p.cognome + " " + p.nome).replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70); }
 function sondLink(sid){ return new URL("genitori.html", location.href).href + "?s=" + sid; }
@@ -2339,6 +2339,11 @@ function sondConta(q){
     giorni.forEach(gg=>{ const v = x && x.o ? x.o[gg.id] : null; (v === "si" ? gg.si : v === "no" ? gg.no : gg.man).push(nm); });
   });
   return { si, no, man, giorni };
+}
+function sondElenco(q){
+  const c = sondConta(q), num = arr=>arr.length ? arr.map((n, i)=>(i + 1) + ". " + n).join("\n") : "—";
+  if(c.giorni.length) return q.titolo + "\n\n" + c.giorni.map(gg=>gg.l + " – vengono " + gg.si.length + ":\n" + num(gg.si)).join("\n\n");
+  return q.titolo + " – vengono " + c.si.length + ":\n" + num(c.si);
 }
 function soSelGare(){
   const el = document.getElementById("soAddGara"); if(!el) return;
@@ -2380,11 +2385,15 @@ function renderSondaggi(){
                 + `<div style="margin-top:3px;"><b style="color:#C0392B;">No:</b> ${gg.no.length ? gg.no.map(skEsc).join(", ") : "—"}</div></div>`).join("")
               + lista("⏳ Non hanno risposto", c.man, "#8A6D00")
             : lista("✅ Sì", c.si, "#1E8E4E") + lista("❌ No", c.no, "#C0392B") + lista("⏳ Mancano", c.man, "#8A6D00")) + `</div>`
+        + (soElenco.has(q.id) ? `<div style="margin-bottom:10px; padding:12px; border-radius:12px; background:#fff; border:2px solid #1E8E4E;">`
+            + (c.giorni.length ? c.giorni : [{ l:"Vengono", si:c.si }]).map(gg=>`<div style="margin-bottom:10px;"><div style="font-weight:800; font-size:15px; color:#1E8E4E;">✅ ${skEsc(gg.l)} · ${gg.si.length}</div>`
+                + (gg.si.length ? `<ol style="margin:6px 0 0; padding-left:22px; font-size:14px; line-height:1.55;">${gg.si.map(n=>`<li>${skEsc(n)}</li>`).join("")}</ol>` : `<div style="font-size:13px; color:var(--ink-soft); margin-top:4px;">Nessuno per ora.</div>`) + `</div>`).join("")
+            + `<div style="display:flex; gap:8px;"><button class="quick-day-btn" data-soaz="copia:${q.id}" style="flex:1;">📋 Copia</button><button class="quick-day-btn" data-soaz="wa:${q.id}" style="flex:1;">📲 WhatsApp</button></div></div>` : "")
         + (soEsito && soOpen === q.id ? `<div style="font-size:13px; line-height:1.5; margin-bottom:8px; padding:10px 12px; border-radius:10px; background:#E8F5E9;">${soEsito}</div>` : "")
         + `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px;">`
         + bt("invia", "📲 Manda al gruppo")
         + (vistaArchivio() ? "" : bt("modifica", "✏️ Modifica"))
-        + ((q.opzioni || []).length ? bt("copia", "📋 Copia elenco per giorno") : "")
+        + bt("elenco", soElenco.has(q.id) ? "👥 Nascondi elenco dei Sì" : "👥 Elenco dei Sì")
         + (g && !vistaArchivio() ? bt("applica", ((q.opzioni || []).length ? "✅ Segna presenti chi viene almeno un giorno" : "✅ Segna presenti i Sì") + " (" + skEsc(g.titolo) + ")") : "")
         + (vistaArchivio() ? "" : bt(aperto ? "chiudi" : "apri", aperto ? "🔒 Chiudi" : "🔓 Riapri") + bt("elimina", "🗑️ Elimina"))
         + `</div>`
@@ -2421,9 +2430,10 @@ document.getElementById("soList").addEventListener("click", async e=>{
     window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
     return;
   }
+  if(az === "elenco"){ if(soElenco.has(q.id)) soElenco.delete(q.id); else soElenco.add(q.id); soEsito = ""; renderSondaggi(); return; }
+  if(az === "wa"){ window.open("https://wa.me/?text=" + encodeURIComponent(sondElenco(q)), "_blank"); return; }
   if(az === "copia"){
-    const c = sondConta(q), txt = q.titolo + "\n" + c.giorni.map(gg=>gg.l + " (" + gg.si.length + "): " + (gg.si.join(", ") || "—")).join("\n");
-    try{ if(navigator.clipboard) await navigator.clipboard.writeText(txt); soEsito = "📋 Elenco copiato: incollalo dove vuoi."; }catch(err){ soEsito = "Non riesco a copiare."; }
+    try{ if(navigator.clipboard) await navigator.clipboard.writeText(sondElenco(q)); soEsito = "📋 Elenco copiato: incollalo dove vuoi."; }catch(err){ soEsito = "Non riesco a copiare."; }
     renderSondaggi(); return;
   }
   if(vistaArchivio()) return;
