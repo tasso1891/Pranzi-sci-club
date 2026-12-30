@@ -666,7 +666,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 28 dic · sondaggi nel link genitori</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 30 dic · Ski room separato dai pasti</div>
 </div>
 
 <div class="savebar">
@@ -772,19 +772,19 @@ function skiHtmlFor(p){
 }
 function personStatus(p){
   const consumati = pastiConsumati(p);
-  const ski = skiTot(p);
-  const saldo = (p.pagato||0) - consumati*PREZZO_PASTO - ski;
+  // lo Ski room è a parte: non si scala dai pasti (i 130 €) né dall'acconto gare
+  const saldo = (p.pagato||0) - consumati*PREZZO_PASTO;
   const remaining = Math.floor(saldo/PREZZO_PASTO);
   if(saldo < 0){
     const due = -saldo;
     const dovuti = Math.ceil(due/PREZZO_PASTO);
-    return { code:"PAGARE", label:"Deve pagare", detail: ski>0 ? `Deve pagare ${due}€ (di cui ${ski}€ ski room)` : `Deve pagare ${due}€ (${dovuti} past${dovuti===1?"o":"i"} extra)` };
+    return { code:"PAGARE", label:"Deve pagare", detail: `Deve pagare ${due}€ (${dovuti} past${dovuti===1?"o":"i"} extra)` };
   }
   if(pastiPagati(p)>0 && remaining<=1){
     return { code:"RICARICARE", label:"Da ricaricare", detail: remaining<=0 ? "Ultimo pasto disponibile: ricaricare" : "Manca 1 pasto: ricaricare presto" };
   }
   if(pastiPagati(p)>0 && remaining>0){
-    return { code:"OK", label:"OK", detail:`${remaining} past${remaining===1?"o":"i"} rimanent${remaining===1?"e":"i"} · da restituire ${saldo}€${ski>0?` (ski room già scalato: ${ski}€)`:""}` };
+    return { code:"OK", label:"OK", detail:`${remaining} past${remaining===1?"o":"i"} rimanent${remaining===1?"e":"i"} · da restituire ${saldo}€` };
   }
   return { code:"OK", label:"OK", detail: "Nessuna ricarica registrata" };
 }
@@ -1361,9 +1361,9 @@ function pianoNuovaStagione(label){
     if(a && taglio && a < taglio) escono.push(p);
     else { restano.push(p); if(!a) senzaAnno.push(p); }
   });
-  const credito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO - skiTot(p) > 0);
-  const debito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO - skiTot(p) < 0);
-  const somma = L => L.reduce((t,p)=>t + Math.abs((p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO - skiTot(p)), 0);
+  const credito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO > 0);
+  const debito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO < 0);
+  const somma = L => L.reduce((t,p)=>t + Math.abs((p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO), 0);
   const usciti = new Set(escono.map(p=>normNome(p.cognome + " " + p.nome)));
   const contattiVia = (appState.rubrica || []).filter(c=>{ const bb = rbBambini(c); return bb.length && bb.every(b=>usciti.has(normNome(b))); });
   const schedeVia = (appState.schede || []).filter(x=>usciti.has(normNome(x.nome || "")));
@@ -1388,7 +1388,7 @@ async function creaStagione(label){
   const newId = "s" + Date.now() + Math.floor(Math.random()*1000);
   const piano = pianoNuovaStagione(label);
   // copia di sicurezza prima di cambiare stagione e rubrica
-  try{ if(window.cloudCopie) await window.cloudCopie.crea("prima", bkStatoTesto()); }catch(e){}
+  try{ if(window.cloudCopie) await window.cloudCopie.crea("stagione", bkStatoTesto()); }catch(e){}
   const prevArch = appState.arch, prevCalPdf = appState.calPdf;
   appState.arch = Object.assign({}, appState.arch || {}, { [piano.ultima.id]: JSON.parse(JSON.stringify({ schede: schedeLive(), gare: gareLive(), gareStart: appState.gareStart || [], gareClass: appState.gareClass || [], rubrica: appState.rubrica || [], calPdf: calPdfLive() })) });
   const prevSeasons = appState.seasons, prevRubrica = appState.rubrica, prevSchede = appState.schede, prevGare = appState.gare, prevStart = appState.gareStart, prevClass = appState.gareClass;
@@ -2788,7 +2788,7 @@ function bkStatoTesto(){
   appState.data[currentSeasonId] = people;
   return JSON.stringify(appState);
 }
-const BK_TIPI = { auto:"automatica (inizio giornata)", manuale:"manuale", prima:"prima di un ripristino", sera:"automatica della sera" };
+const BK_TIPI = { auto:"automatica (inizio giornata)", manuale:"manuale", prima:"prima di un ripristino", sera:"automatica della sera", stagione:"prima della nuova stagione (non si cancella da sola)" };
 const ORA_COPIA_SERA = 20;   // ogni sera dalle 20:00
 function seraRiferimento(){
   const ora = new Date(), d = new Date(ora);
@@ -4548,8 +4548,10 @@ window.cloudCopie = {
       tolte = [];
       if(doppia) return;
       items = [{ id, t, kind, sera }, ...items].sort((a,b)=> a.t < b.t ? 1 : -1);
-      tolte = items.slice(40);
-      tx.set(IDX, { items: items.slice(0, 40) });
+      // le copie "prima della nuova stagione" non ruotano con le altre: ne tengo sempre le ultime 3
+      const st = items.filter(x=>x.kind === "stagione"), altre = items.filter(x=>x.kind !== "stagione");
+      tolte = [...altre.slice(40), ...st.slice(3)];
+      tx.set(IDX, { items: [...altre.slice(0, 40), ...st.slice(0, 3)].sort((a,b)=> a.t < b.t ? 1 : -1) });
     });
     if(doppia){ await deleteDoc(doc(db, "pranzi", id)); return null; }
     for(const x of tolte) await deleteDoc(doc(db, "pranzi", x.id));

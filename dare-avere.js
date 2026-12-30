@@ -107,7 +107,8 @@ function conto(p, voci, prezzo, st, iscr){
   let dare = 0, avere = 0;
   auto.concat(man).forEach(x => { if(x.lato === "dare") dare += Number(x.eur) || 0; else avere += Number(x.eur) || 0; });
   dare = tondo(dare); avere = tondo(avere);
-  const resto = tondo((Number(p.pagato) || 0) - ((Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length) * prezzo) - ((p.skiLog || []).reduce((t, x) => t + (Number(x.eur) || 0), 0)));
+  // lo Ski room è a parte: non si scala dai pranzi
+  const resto = tondo((Number(p.pagato) || 0) - ((Object.keys(p.attendance || {}).filter(d => p.attendance[d] === 1).length) * prezzo));
   return { auto, man, dare, avere, tot: tondo(dare - avere), restoPranzi: resto > 0 ? resto : 0 };
 }
 // «Vendita …» su un atleta è «Acquisto …» sull'altro (e viceversa); le altre descrizioni restano uguali

@@ -77,7 +77,7 @@ def calcola(p):
     giorni = sorted(d for d, v in (p.get("attendance") or {}).items() if v == 1)
     ski = sum(float(x.get("eur") or 0) for x in (p.get("skiLog") or []))
     pasti = len(giorni) * PREZZO
-    saldo = pagato - pasti - ski
+    saldo = pagato - pasti   # lo Ski room è a parte: non si scala dai pasti
     return pagato, giorni, pasti, ski, saldo
 
 
@@ -138,7 +138,7 @@ def costruisci(stato, log):
                 ski.append([nome, it(x.get("d")), x.get("d"), SKI_LABEL.get(x.get("t"), x.get("t") or ""), x.get("u") or "", x.get("g") or "", float(x.get("eur") or 0)])
         riep.append(["TOTALE", "", "", "", tot["pagato"], "", tot["pasti"], tot["ski"], "", tot["rest"], tot["dapagare"], tot["acc"]])
         ws = foglio("Riepilogo " + lab, ["Cognome", "Nome", "Gruppo", "Anno", "Versato €", "Pasti mangiati", "Costo pasti €", "Ski room €",
-                                        "Saldo €", "Da restituire €", "Da pagare €", "Acconto gare €"], riep)
+                                        "Saldo pasti €", "Da restituire €", "Da pagare €", "Acconto gare €"], riep)
         for c in ws[ws.max_row]: c.font = Font(bold=True)
         foglio("Pranzi " + lab, ["Atleta", "Data", "Data (ISO)", "Costo €"], pranzi)
         foglio("Versamenti " + lab, ["Atleta", "Data", "Data (ISO)", "Importo €"], vers)
@@ -161,9 +161,9 @@ def corpo(testo, oggi, log):
         righe += ["STAGIONE %s" % lab,
                   "Atleti: %d · pasti registrati: %d · trattamenti ski room: %d" % (len(persone), npr, nsk),
                   "Totale versato: %s · pasti: %s · ski room: %s" % (euro(tot["pagato"]), euro(tot["pasti"]), euro(tot["ski"])),
-                  "Da restituire in tutto: %s · da incassare in tutto: %s" % (euro(tot["rest"]), euro(tot["dapagare"])),
+                  "Da restituire in tutto: %s · da incassare in tutto: %s (saldo dei soli pasti: lo Ski room è a parte)" % (euro(tot["rest"]), euro(tot["dapagare"])),
                   "Acconto gare incassato in tutto: %s (separato dal saldo dei pranzi)" % euro(tot["acc"]), "",
-                  "%-28s %9s %7s %9s %10s %12s" % ("Atleta", "Versato", "Pasti", "Ski room", "Acc. gare", "Saldo")]
+                  "%-28s %9s %7s %9s %10s %12s" % ("Atleta", "Versato", "Pasti", "Ski room", "Acc. gare", "Saldo pasti")]
         for p in persone:
             pagato, giorni, pasti, skis, saldo = calcola(p)
             acc = acconto(p)[0]
