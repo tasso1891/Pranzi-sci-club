@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from email.message import EmailMessage
 
 PREZZO = 13
-SKI_LABEL = {"completa": "Preparazione completa", "sciolina": "Solo sciolina", "spianatura": "Spianatura"}
+SKI_LABEL = {"completa": "Preparazione completa", "sciolina": "Solo sciolina", "spianatura": "Spianatura", "riparazioni": "Riparazioni varie"}
 API_KEY = "AIzaSyCt9D9Uomu3rNhDq1qDICuWnUdZJjmLlow"
 PROJECT = "gestionale-422df"
 

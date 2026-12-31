@@ -120,7 +120,7 @@ const T = {
     days_eaten:"Giorni in cui ha mangiato ({n})", no_meals:"Nessun pasto registrato.",
     sec_meals:"Pranzi", sec_acc:"Acconto gare", tile_acc:"versati per le gare", no_acc:"Nessun acconto gare registrato.",
     sec_ski:"Ski room", ski_tot:"totale Ski room", no_ski:"Nessun servizio registrato.",
-    sk_full:"Preparazione completa", sk_wax:"Solo sciolina", sk_flat:"Spianatura",
+    sk_full:"Preparazione completa", sk_wax:"Solo sciolina", sk_flat:"Spianatura", sk_rep:"Riparazioni varie",
     uso_gara:"gara", uso_all:"allenamento", disc_gig:"gigante", disc_sl:"slalom",
     sec_races:"Gare", next_race:"PROSSIMA GARA", in_progress:"in corso", tomorrow:"domani", in_days:"tra {n} giorni",
     all_races:"Tutte le gare", holiday:"festività", pdf_cal:"📄 Apri il calendario ufficiale (PDF)",
@@ -152,7 +152,7 @@ const T = {
     days_eaten:"Lunch days ({n})", no_meals:"No meals recorded.",
     sec_meals:"Lunches", sec_acc:"Race deposit", tile_acc:"paid for races", no_acc:"No race deposit recorded.",
     sec_ski:"Ski room", ski_tot:"Ski room total", no_ski:"No service recorded.",
-    sk_full:"Full preparation", sk_wax:"Wax only", sk_flat:"Base flattening",
+    sk_full:"Full preparation", sk_wax:"Wax only", sk_flat:"Base flattening", sk_rep:"Various repairs",
     uso_gara:"race", uso_all:"training", disc_gig:"giant slalom", disc_sl:"slalom",
     sec_races:"Races", next_race:"NEXT RACE", in_progress:"in progress", tomorrow:"tomorrow", in_days:"in {n} days",
     all_races:"All races", holiday:"holiday", pdf_cal:"📄 Open the official calendar (PDF)",
@@ -184,7 +184,7 @@ const T = {
     days_eaten:"Jours de repas ({n})", no_meals:"Aucun repas enregistré.",
     sec_meals:"Repas", sec_acc:"Acompte courses", tile_acc:"versés pour les courses", no_acc:"Aucun acompte courses enregistré.",
     sec_ski:"Ski room", ski_tot:"total Ski room", no_ski:"Aucun service enregistré.",
-    sk_full:"Préparation complète", sk_wax:"Fartage seul", sk_flat:"Planage",
+    sk_full:"Préparation complète", sk_wax:"Fartage seul", sk_flat:"Planage", sk_rep:"Réparations diverses",
     uso_gara:"course", uso_all:"entraînement", disc_gig:"slalom géant", disc_sl:"slalom",
     sec_races:"Courses", next_race:"PROCHAINE COURSE", in_progress:"en cours", tomorrow:"demain", in_days:"dans {n} jours",
     all_races:"Toutes les courses", holiday:"jour férié", pdf_cal:"📄 Ouvrir le calendrier officiel (PDF)",
@@ -216,7 +216,7 @@ const T = {
     days_eaten:"Tage mit Mittagessen ({n})", no_meals:"Kein Essen erfasst.",
     sec_meals:"Mittagessen", sec_acc:"Rennanzahlung", tile_acc:"für die Rennen eingezahlt", no_acc:"Keine Rennanzahlung erfasst.",
     sec_ski:"Ski room", ski_tot:"Ski room gesamt", no_ski:"Keine Leistung erfasst.",
-    sk_full:"Komplettpräparation", sk_wax:"Nur Wachsen", sk_flat:"Planschleifen",
+    sk_full:"Komplettpräparation", sk_wax:"Nur Wachsen", sk_flat:"Planschleifen", sk_rep:"Diverse Reparaturen",
     uso_gara:"Rennen", uso_all:"Training", disc_gig:"Riesenslalom", disc_sl:"Slalom",
     sec_races:"Rennen", next_race:"NÄCHSTES RENNEN", in_progress:"läuft gerade", tomorrow:"morgen", in_days:"in {n} Tagen",
     all_races:"Alle Rennen", holiday:"Feiertag", pdf_cal:"📄 Offiziellen Kalender öffnen (PDF)",
@@ -426,7 +426,7 @@ function sezione(icona, titolo, pannello, alAprire, nov){
   accordion.push({ b, p: pannello, apri });
   return [b, pannello];
 }
-function sk(vt){ return ({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat" })[vt] ? t(({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat" })[vt]) : vt; }
+function sk(vt){ return ({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat", "Riparazioni varie":"sk_rep" })[vt] ? t(({ "Preparazione completa":"sk_full", "Solo sciolina":"sk_wax", "Spianatura":"sk_flat", "Riparazioni varie":"sk_rep" })[vt]) : vt; }
 function parola(v, mappa){ return mappa[v] ? t(mappa[v]) : v; }
 function categoria(c){ return String(c).replace(/\bmaschile\b/gi, t("male")).replace(/\bfemminile\b/gi, t("female")); }
 function statoGara(s){ return ({ "NON ARRIVATO":"stDNF", "SQUALIFICATO":"stDSQ", "NON PARTITO":"stDNS" })[s] ? t(({ "NON ARRIVATO":"stDNF", "SQUALIFICATO":"stDSQ", "NON PARTITO":"stDNS" })[s]) : s; }
