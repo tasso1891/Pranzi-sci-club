@@ -667,7 +667,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 31 dic · Ski room: riparazioni varie</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 1 gen · Stato: spazio usato</div>
 </div>
 
 <div class="savebar">
@@ -1099,6 +1099,12 @@ async function stControlla(){
     const x = await window.cloudSis.stato();
     const at = x.stato && x.stato.at && x.stato.at.toDate ? x.stato.at.toDate() : null;
     r.push(stRiga(true, "Ultimo salvataggio nel cloud", at ? stQuando(at) + (x.stato.by ? " · " + skEsc(x.stato.by) : "") : "non disponibile"));
+    if(x.dim){
+      const LIM = 1048576, voci = [["Pranzi e atleti", x.dim.stato], ["Dare/Avere", x.dim.conti], ["Affitto sci", x.dim.sci]];
+      const pc = v => Math.round(v / LIM * 100), kb = v => v >= 10240 ? Math.round(v / 1024) + " KB" : (v / 1024).toFixed(1).replace(".", ",") + " KB";
+      const peggio = Math.max.apply(null, voci.map(v=>v[1]));
+      r.push(stRiga(pc(peggio) < 70, "Spazio usato nel cloud", voci.map(v=>v[0] + ": <b>" + kb(v[1]) + "</b> (" + pc(v[1]) + "%)").join("<br>") + '<br><span style="font-size:12px;">Ogni sezione può arrivare a circa 1.024 KB (stima). ' + (pc(peggio) >= 70 ? "<b>Sei oltre il 70%: fai una copia e poi una Nuova stagione, o chiedimi di alleggerire.</b>" : "Sei lontano dal limite.") + "</span>"));
+    }
     const m = x.mail, mt = m && m.t ? new Date(m.t) : null;
     if(!mt) r.push(stRiga(null, "Mail Dare/Avere", "Nessuna esecuzione registrata ancora. Dopo il prossimo giro delle 23:30 (con il nuovo file caricato) qui vedrai se è partita."));
     else r.push(stRiga(ore(mt) < 36, "Mail Dare/Avere", "Ultimo controllo: " + stQuando(mt) + " · " + skEsc(m.esito || "") + (ore(mt) >= 36 ? "<br>Non gira da più di un giorno: su GitHub apri Actions → «Dare Avere mail serale» e guarda se c'è un errore." : "")));
@@ -4596,7 +4602,12 @@ window.cloudTesti = {
   }
 };
 window.cloudSis = {
-  async stato(){ const s = await getDoc(ref), c = await getDoc(doc(db, "pranzi", "conti-atleti")); return { stato: s.exists() ? s.data() : null, mail: c.exists() ? (c.data().mail || null) : null }; },
+  async stato(){
+    const s = await getDoc(ref), c = await getDoc(doc(db, "pranzi", "conti-atleti"));
+    let sci = null; try{ sci = await getDoc(doc(db, "pranzi", "affitto-sci")); }catch(e){}
+    const mis = x => { try{ return x && x.exists() ? new TextEncoder().encode(JSON.stringify(x.data())).length : 0; }catch(e){ return 0; } };
+    return { stato: s.exists() ? s.data() : null, mail: c.exists() ? (c.data().mail || null) : null, dim: { stato: mis(s), conti: mis(c), sci: mis(sci) } };
+  },
   async sci(){ const s = await getDoc(doc(db, "pranzi", "affitto-sci")); return s.exists() ? (s.data().items || []) : []; }
 };
 window.cloudSond = {
