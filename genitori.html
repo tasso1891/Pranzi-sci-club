@@ -841,11 +841,11 @@ if(sondId && /^[a-z0-9]{6,12}$/.test(sondId)){
 }
 </script>
 <script>
-/* Tema natalizio: dal 23 dicembre al 6 gennaio (data italiana). Per vederlo in anteprima: aggiungi &natale=1 al link. */
+/* Tema natalizio: dal 23 al 31 dicembre (data italiana); dal 1 al 5 gennaio c'è il tema di Capodanno (sotto). Per vederlo in anteprima: aggiungi &natale=1 al link. */
 (function(){
   try{
     var p = new Date().toLocaleDateString("en-CA", { timeZone:"Europe/Rome" }).split("-"), m = +p[1], g = +p[2];
-    var periodo = (m === 12 && g >= 23) || (m === 1 && g <= 6);
+    var periodo = (m === 12 && g >= 23);
     var forza = /[?&]natale=1/.test(location.search);
     if(!periodo && !forza) return;
     var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='170' height='100' viewBox='0 0 170 100'><g opacity='.42'><g stroke='#fff' stroke-width='2' stroke-linecap='round' fill='none'><path d='M25 14v24M13 26h24M17 18l16 16M33 18l-16 16'/><path d='M130 60v18M121 69h18M124 63l12 12M136 63l-12 12'/></g><polygon points='85,14 99,38 71,38' fill='#7BE0A0'/><polygon points='85,28 103,54 67,54' fill='#7BE0A0'/><rect x='82' y='54' width='6' height='7' fill='#E8B87A'/><circle cx='85' cy='13' r='3' fill='#FFD84D'/><polygon points='150,10 153,18 162,18 155,23 158,32 150,27 142,32 145,23 138,18 147,18' fill='#FFD84D'/><rect x='30' y='66' width='26' height='20' rx='2' fill='#fff'/><rect x='40' y='66' width='6' height='20' fill='#FFD84D'/><rect x='30' y='74' width='26' height='5' fill='#FFD84D'/><circle cx='110' cy='20' r='2.5' fill='#fff'/><circle cx='60' cy='92' r='2.5' fill='#fff'/><circle cx='160' cy='88' r='2.5' fill='#fff'/><circle cx='8' cy='70' r='2.5' fill='#fff'/><circle cx='105' cy='84' r='2.5' fill='#fff'/></g></svg>");
@@ -881,6 +881,56 @@ if(sondId && /^[a-z0-9]{6,12}$/.test(sondId)){
       neve.appendChild(f);
     }
     document.body.appendChild(neve);
+  }catch(e){}
+})();
+</script>
+<script>
+/* Tema di Capodanno: dal 1 al 5 gennaio (data italiana). Per vederlo in anteprima: aggiungi &capodanno=1 al link. */
+(function(){
+  try{
+    var p = new Date().toLocaleDateString("en-CA", { timeZone:"Europe/Rome" }).split("-"), m = +p[1], g = +p[2];
+    var periodo = (m === 1 && g <= 5);
+    var forza = /[?&]capodanno=1/.test(location.search);
+    if(!periodo && !forza) return;
+    var BG = "data:image/svg+xml;utf8," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='180' height='110' viewBox='0 0 180 110'><g opacity='.6'><g stroke='#FFD84D' stroke-width='2' stroke-linecap='round' fill='none'><path d='M30 22v14M23 29h14M25 24l10 10M35 24l-10 10'/><path d='M140 70v12M134 76h12M136 72l8 8M144 72l-8 8'/></g><g stroke='#8FD3FF' stroke-width='1.8' stroke-linecap='round'><path d='M100 18v-9M100 30v9M88 24h-9M112 24h9M91 15l-6-6M109 33l6 6M109 15l6-6M91 33l-6 6'/></g><polygon points='160,14 162,20 168,20 163,24 165,30 160,26 155,30 157,24 152,20 158,20' fill='#FFD84D'/><polygon points='60,80 62,86 68,86 63,90 65,96 60,92 55,96 57,90 52,86 58,86' fill='#FFD84D'/><circle cx='12' cy='64' r='2.6' fill='#FF7A8A'/><circle cx='75' cy='50' r='2.6' fill='#8FD3FF'/><circle cx='120' cy='98' r='2.6' fill='#FF7A8A'/><circle cx='168' cy='60' r='2.6' fill='#FFD84D'/><circle cx='40' cy='100' r='2.6' fill='#8FD3FF'/><rect x='6' y='10' width='6' height='3' rx='1' fill='#FF7A8A' transform='rotate(30 9 11)'/><rect x='140' y='100' width='6' height='3' rx='1' fill='#8FD3FF' transform='rotate(-30 143 101)'/><rect x='80' y='96' width='6' height='3' rx='1' fill='#FFD84D' transform='rotate(50 83 97)'/></g></svg>");
+    var css = document.createElement("style");
+    css.textContent =
+      ".top{ background:#0E2A5C url(\""+ BG +"\") !important; background-size:180px 110px !important; position:relative; overflow:hidden; }"
+     +".top::after{ content:''; position:absolute; left:0; right:0; bottom:0; height:6px; background:repeating-linear-gradient(90deg,#FFD84D 0 14px,#fff 14px 28px,#8FD3FF 28px 42px,#E5484D 42px 56px); opacity:.95; }"
+     +".top h1::after{ content:' 🎆'; }"
+     +"#capBan{ margin:12px 16px 0; max-width:528px; padding:14px; border-radius:14px; background:linear-gradient(135deg,#0E2A5C,#1C4A9A); border:2px solid #FFD84D; color:#FFE27A; font-weight:800; font-size:16px; text-align:center; line-height:1.35; box-shadow:0 2px 10px rgba(14,42,92,.25); }"
+     +"#capBan b{ display:block; font-size:30px; letter-spacing:2px; color:#fff; text-shadow:0 0 10px rgba(255,216,77,.7); }"
+     +"@media(min-width:592px){ #capBan{ margin-left:auto; margin-right:auto; } }"
+     +"#capCoriandoli{ position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:5; }"
+     +"#capCoriandoli i{ position:absolute; top:-24px; font-style:normal; border-radius:2px; animation:capCade linear infinite; }"
+     +"@keyframes capCade{ to{ transform:translateY(112vh) translateX(var(--dx)) rotate(var(--rot)); } }"
+     +"@media(prefers-reduced-motion:reduce){ #capCoriandoli{ display:none; } }"
+     +".card{ border-top:3px solid #F2B705; }";
+    document.head.appendChild(css);
+    var testi = {
+      it:["Buon 2027!","🥂 Tanti auguri da tutto lo Sci Club Limone! 🎿"],
+      en:["Happy 2027!","🥂 Best wishes from everyone at Sci Club Limone! 🎿"],
+      fr:["Bonne année 2027 !","🥂 Meilleurs vœux de la part de tout le Sci Club Limone ! 🎿"],
+      de:["Frohes neues Jahr 2027!","🥂 Alles Gute vom ganzen Sci Club Limone! 🎿"]
+    };
+    var ban = document.createElement("div"); ban.id = "capBan";
+    function testo(){ var T = testi[document.documentElement.lang] || testi.it; ban.textContent = ""; var b = document.createElement("b"); b.textContent = T[0]; ban.appendChild(b); ban.appendChild(document.createTextNode(T[1])); }
+    testo(); new MutationObserver(testo).observe(document.documentElement, { attributes:true, attributeFilter:["lang"] });
+    var top = document.querySelector(".top"); if(top) top.insertAdjacentElement("afterend", ban); else document.body.prepend(ban);
+    var cor = document.createElement("div"); cor.id = "capCoriandoli";
+    var COL = ["#FFD84D","#FF7A8A","#8FD3FF","#7BE0A0","#fff","#C7A6FF"];
+    for(var i = 0; i < 34; i++){
+      var f = document.createElement("i");
+      var w = 5 + Math.random() * 6;
+      f.style.width = w + "px"; f.style.height = (w * (i % 3 === 0 ? 1 : 2)) + "px";
+      f.style.background = COL[i % COL.length];
+      f.style.left = (Math.random() * 100) + "%";
+      f.style.animationDuration = (8 + Math.random() * 9) + "s"; f.style.animationDelay = (-Math.random() * 16) + "s";
+      f.style.setProperty("--dx", (Math.random() * 80 - 40) + "px"); f.style.setProperty("--rot", (Math.random() * 720 - 360) + "deg");
+      f.style.opacity = .75 + Math.random() * .25;
+      cor.appendChild(f);
+    }
+    document.body.appendChild(cor);
   }catch(e){}
 })();
 </script>
