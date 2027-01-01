@@ -852,6 +852,7 @@ function cDisegnaScheda(){
   aggiornaIscrizioni();
   const p = atletaDa(cSel);
   $("cvEstDel").style.display = p && p.esterno ? "" : "none";
+  $("cvPagBox").style.display = cCestino || !p ? "none" : "flex";
   if(!p){ $("cvTab").innerHTML = '<div style="padding:14px;">Atleta non trovato in questa stagione.</div>'; $("cvTot").innerHTML = ""; return; }
   const c = contoDi(p);
   $("cvNome").textContent = (p.cognome || "") + " " + (p.nome || "");
@@ -871,8 +872,32 @@ function cDisegnaScheda(){
   const testo = c.tot > 0 ? "Da pagare " + eur(c.tot) : c.tot < 0 ? "A credito dell'atleta: da restituire " + eur(-c.tot) : "In pari";
   $("cvTot").innerHTML = '<div style="background:#fff; border:1px solid var(--border); border-radius:12px; padding:12px; margin-top:10px; display:flex; justify-content:space-between; align-items:center;"><b style="letter-spacing:.03em;">TOTALE</b><b style="font-size:20px; color:' + col + ';">' + (c.tot > 0 ? "+" : "") + esc(fmt(c.tot)) + '</b></div>'
     + '<div style="font-size:13px; font-weight:700; color:' + col + '; margin-top:6px;">' + esc(testo) + '</div>'
+    + (accontiVersati(c) ? '<div style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">Acconti già versati: ' + esc(eur(accontiVersati(c))) + '</div>' : '')
     + (c.restoPranzi ? '<div style="font-size:12.5px; color:var(--ink-soft); margin-top:4px; line-height:1.45;">Dai pranzi restano ' + esc(eur(c.restoPranzi)) + ' non usati: sono già conteggiati e si scalano da quello che deve.</div>' : '')
     + '<div style="font-size:12px; color:var(--ink-soft); margin-top:6px; line-height:1.45;">Dare = a carico dell\'atleta · Avere = a suo favore (con il segno −). Totale negativo = ha soldi da avere.</div>';
+}
+// acconti versati dall'atleta: voci manuali a «avere» che iniziano con «Acconto» (l'«Acconto gare» automatico è a parte)
+function accontiVersati(c){ return tondo(c.man.filter(x => x.lato === "avere" && norm(x.desc).indexOf("acconto") === 0).reduce((t, x) => t + (Number(x.eur) || 0), 0)); }
+function cPagMsg(t){ const e = $("cvPagMsg"); if(e) e.textContent = t || ""; }
+// acconto: precompila il modulo (Avere, «Acconto») e porta il cursore sull'importo
+function cAccontoForm(){
+  if(!cSel || cCestino) return;
+  cSvuotaForm(); cLato = "avere"; $("cvDesc").value = "Acconto"; cDisegnaControlli(); cPagMsg("");
+  $("cvForm").scrollIntoView({ behavior:"smooth", block:"center" });
+  setTimeout(() => { try{ $("cvImp").focus(); }catch(e){} }, 350);
+}
+// saldato: registra in un colpo solo il pagamento di tutto quello che resta da pagare
+async function cSaldato(){
+  const p = atletaDa(cSel); if(!p || cCestino) return;
+  const c = contoDi(p);
+  if(!(c.tot > 0)){ cPagMsg(c.tot < 0 ? "Non c'è niente da saldare: è lui ad avere " + eur(-c.tot) + "." : "È già in pari: niente da saldare."); return; }
+  if(!confirm("Segno come saldato " + eur(c.tot) + " di " + nomeCompleto(p) + "?\n\nViene aggiunta una voce «Saldato» a Avere di " + eur(c.tot) + ", e il totale va a zero.")) return;
+  const by = nomeOp() || "?", t = new Date().toISOString(), st = ponte().stagione(), chi = nomeCompleto(p);
+  try{
+    const nuove = creaVoci({ st, a:cSel, altro:"", d:oggi(), desc:"Saldato", eur:c.tot, lato:"avere", by, t, id:nuovoId(), id2:nuovoId() });
+    await cScrivi(cv => cv.concat(nuove), [{ t, by, az:"nuova", a:cSel, a2:"", chi, txt:testoVoce({ lato:"avere", eur:c.tot, desc:"Saldato" }) }]);
+    cPagMsg("✅ Saldato: " + eur(c.tot) + " registrati.");
+  }catch(e){ cPagMsg("Non salvato: controlla la connessione e riprova."); }
 }
 function cRiempiCollega(){
   const s = $("cvLink"), cur = s.value;
@@ -1304,6 +1329,8 @@ function creaUI(){
     + '<button id="cvIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Elenco atleti</button>'
     + '<div id="cvNome" style="text-align:center; font-size:18px; font-weight:800; color:#B42318; letter-spacing:.03em; background:#fff; border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:10px;"></div>'
     + '<div id="cvTab"></div><div id="cvTot"></div>'
+    + '<div id="cvPagBox" style="display:flex; gap:8px; margin-top:10px;"><button id="cvAcconto" class="bk-btn sec" style="margin:0; flex:1;">💶 Ha dato un acconto</button><button id="cvSaldato" class="bk-btn" style="margin:0; flex:1; background:#1E8E4E;">✅ Segna saldato</button></div>'
+    + '<div id="cvPagMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div>'
     + '<button id="cvPdf" class="bk-btn" style="margin-top:10px;">📄 Estratto conto in PDF</button><div id="cvPdfMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); margin-top:6px;"></div>'
     + '<div id="cvForm" style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:14px;">'
     + '<div id="cvFormTit" style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
@@ -1363,7 +1390,7 @@ function creaUI(){
   $("cvLogBtn").addEventListener("click", () => cApriLog("lista", ""));
   $("cvLogSch").addEventListener("click", () => cApriLog("scheda", cSel));
   $("cvLogIndietro").addEventListener("click", () => cVai(cLogDa === "scheda" && cSel ? "scheda" : "lista"));
-  const apriDaElenco = e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cVai("scheda"); } };
+  const apriDaElenco = e => { const b = e.target.closest("[data-cv-apri]"); if(b){ cSel = b.dataset.cvApri; cPagMsg(""); cVai("scheda"); } };
   $("cvRighe").addEventListener("click", apriDaElenco);
   $("cvEstRighe").addEventListener("click", apriDaElenco);
   $("cvDiag").addEventListener("click", e => { if(e.target.closest("[data-cv-diag]")){ cDiagAperta = !cDiagAperta; disegnaDiagnosi(); } });
@@ -1386,6 +1413,8 @@ function creaUI(){
   $("sScanBox").addEventListener("input", e => { const i = e.target.dataset.sscanNome; if(i !== undefined) sScanLista[Number(i)].nome = e.target.value; });
   $("sLista").addEventListener("change", e => { if(e.target.id === "sSelAtl") sScelta = e.target.value; if(e.target.id === "sSelData") sData = e.target.value; });
   $("cvSalva").addEventListener("click", cSalva);
+  $("cvAcconto").addEventListener("click", cAccontoForm);
+  $("cvSaldato").addEventListener("click", cSaldato);
   $("cvAnnulla").addEventListener("click", cSvuotaForm);
   $("cvCest").addEventListener("click", () => { cCestino = !cCestino; cDisegnaControlli(); cDisegnaScheda(); });
   $("cvTab").addEventListener("click", e => {
