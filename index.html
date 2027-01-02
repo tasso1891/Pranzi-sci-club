@@ -316,9 +316,11 @@
     <div id="vcCard" style="display:none; margin-top:8px; border:1px solid var(--border); border-radius:12px; padding:12px; background:#F7F9FC;"></div>
     <details style="margin-top:12px; font-size:12.5px; color:var(--ink-soft); line-height:1.5;"><summary style="font-weight:700; cursor:pointer;">Cosa posso capire</summary>
       <div style="margin-top:6px;">• <b>Pranzo:</b> «pranzo a Rossi Mario», «Bianchi Luca ha mangiato» (anche «ieri»)<br>
-      • <b>Versamento:</b> «Rossi Mario ha versato 50 euro»<br>
+      • <b>Versamento pranzi:</b> «Rossi Mario ha versato 130 euro», «pacchetto pranzi a Verdi Elia» (130 €)<br>
       • <b>Acconto gare:</b> «acconto gare 30 euro a Verdi Elia»<br>
       • <b>Ski room:</b> «sciolina a Bianchi», «spianatura a Rossi Anna», «riparazioni varie a Verdi», «ski room completa a …»<br>
+      • <b>Dare/Avere:</b> «addebita 20 euro a Rossi Mario per la maglia», «accredita 30 euro a Verdi per rimborso», «Rossi Mario ha saldato»<br>
+      • <b>Trasferta:</b> «crea trasferta a Prato Nevoso il 12 gennaio, costo 300 euro, quota 15 euro»<br>
       Se il microfono del tasto non parte, usa quello della tastiera (🎤 in basso a destra) nel campo di scrittura.</div></details>
     <button id="vcNo" style="width:100%; margin-top:12px; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Chiudi</button>
   </div>
@@ -689,7 +691,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Comandi a voce</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Comandi a voce + trasferte e Dare/Avere</div>
 </div>
 
 <div class="savebar">
@@ -4709,7 +4711,7 @@ onAuthStateChanged(auth, async u=>{
 <script type="module" src="dare-avere.js"></script>
 <script>
 // Controllo «file di versioni diverse»: index.html, dare-avere.js e registro-modifiche.js devono avere la stessa versione.
-window.APP_VER = "2027-01-02a";
+window.APP_VER = "2027-01-02b";
 window.versioniFile = function(){
   const v = { "index.html": window.APP_VER, "dare-avere.js": window.DARE_AVERE_VER || null, "registro-modifiche.js": window.REGISTRO_VER || null };
   const online = navigator.onLine;
@@ -4729,36 +4731,40 @@ window.addEventListener("load", ()=>setTimeout(()=>{
 </script>
 <script>
 // ==VOCE-START==
-// Comandi a voce / scritti: capisce frasi semplici in italiano («pranzo a Rossi Mario», «Rossi ha versato 50 euro», «sciolina a Bianchi»).
+// Comandi a voce / scritti: capisce frasi semplici in italiano («pranzo a Rossi Mario», «Rossi ha versato 130 euro», «sciolina a Bianchi»,
+// «addebita 20 euro a Rossi Mario per la maglia», «crea trasferta a Prato Nevoso il 12 gennaio»).
 // Parte "pura": non tocca l'app, restituisce solo cosa ha capito. La conferma e il salvataggio stanno più sotto.
 const VC_UNITA = { zero:0, uno:1, un:1, due:2, tre:3, quattro:4, cinque:5, sei:6, sette:7, otto:8, nove:9, dieci:10, undici:11, dodici:12, tredici:13, quattordici:14, quindici:15, sedici:16, diciassette:17, diciotto:18, diciannove:19 };
 const VC_DECINE = { venti:20, trenta:30, quaranta:40, cinquanta:50, sessanta:60, settanta:70, ottanta:80, novanta:90 };
 const VC_PAROLE = Object.keys(VC_UNITA).concat(Object.keys(VC_DECINE), ["cento", "ventun", "ventuno", "trentun", "quarantun", "cinquantun"]).sort((a, b) => b.length - a.length);
-function vcN(t){ return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`´]/g, " ").replace(/[^a-z0-9€.,\s-]/g, " ").replace(/\s+/g, " ").trim(); }
-// un numero scritto a parole («cinquanta», «centoventi», «ventitre») → 0 se non è un numero
+const VC_MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+const VC_GIORNI = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
+function vcN(t){ return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`´]/g, " ").replace(/[^a-z0-9€.,\s\/-]/g, " ").replace(/\s+/g, " ").trim(); }
+// un numero scritto a parole («cinquanta», «centoventi», «ventitre») → null se non è un numero
 function vcParolaNum(tok){
-  let pos = 0, tot = 0, cur = 0;
+  let pos = 0, cur = 0;
+  if(!tok) return null;
   while(pos < tok.length){
     const w = VC_PAROLE.find(x => tok.startsWith(x, pos)); if(!w) return null;
     pos += w.length;
     if(w === "cento") cur = (cur || 1) * 100;
-    else if(/^(ventun|ventuno)$/.test(w)) cur += 21;
-    else if(/^trentun$/.test(w)) cur += 31;
-    else if(/^quarantun$/.test(w)) cur += 41;
-    else if(/^cinquantun$/.test(w)) cur += 51;
+    else if(w === "ventun" || w === "ventuno") cur += 21;
+    else if(w === "trentun") cur += 31;
+    else if(w === "quarantun") cur += 41;
+    else if(w === "cinquantun") cur += 51;
     else cur += (w in VC_UNITA) ? VC_UNITA[w] : VC_DECINE[w];
   }
-  tot += cur; return tot;
+  return cur;
 }
 function vcImporto(q){
   const m = /(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euro)/.exec(q) || /(?:€)\s*(\d+(?:[.,]\d{1,2})?)/.exec(q) || /(\d+(?:[.,]\d{1,2})?)/.exec(q);
   if(m){ const n = Number(m[1].replace(",", ".")); if(isFinite(n) && n > 0) return n; }
-  let run = null, tot = 0, trov = false;
+  let tot = 0, trov = false, fine = false;
   q.split(" ").forEach(w => {
-    if(run === false) return;
+    if(fine) return;
     if(w === "e" && trov) return;
     const v = vcParolaNum(w);
-    if(v === null || w === "") { if(trov) run = false; return; }
+    if(v === null){ if(trov) fine = true; return; }
     trov = true; tot += v;
   });
   return trov && tot > 0 ? tot : 0;
@@ -4768,18 +4774,77 @@ function vcData(q, oggiFn){
   if(/\bieri\b/.test(q)) return oggiFn(-1);
   return oggiFn(0);
 }
+function vcIso(d){ return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+// data di una trasferta (nel futuro): «domani», «sabato», «il 12 gennaio», «12/01»
+function vcDataFutura(q, oggiFn){
+  const oggi = new Date(oggiFn(0) + "T12:00:00"), agg = n => { const d = new Date(oggi); d.setDate(d.getDate() + n); return vcIso(d); };
+  if(/\bdopodomani\b/.test(q)) return agg(2);
+  if(/\bdomani\b/.test(q)) return agg(1);
+  if(/\boggi\b/.test(q)) return agg(0);
+  let g = 0, mese = -1, anno = 0, m = new RegExp("\\b(\\d{1,2})\\s*(" + VC_MESI.join("|") + ")(?:\\s+(\\d{4}))?\\b").exec(q);
+  if(m){ g = Number(m[1]); mese = VC_MESI.indexOf(m[2]); anno = m[3] ? Number(m[3]) : 0; }
+  else if((m = /\b(\d{1,2})[\/-](\d{1,2})(?:[\/-](\d{2,4}))?\b/.exec(q))){ g = Number(m[1]); mese = Number(m[2]) - 1; anno = m[3] ? (Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3])) : 0; }
+  if(m){
+    if(g < 1 || g > 31 || mese < 0 || mese > 11) return "";
+    const y = anno || oggi.getFullYear(); let d = new Date(y, mese, g, 12);
+    if(!anno && d < new Date(oggi.getTime() - 7 * 86400000)) d = new Date(y + 1, mese, g, 12);
+    return vcIso(d);
+  }
+  const gi = VC_GIORNI.findIndex(x => new RegExp("\\b" + x + "\\b").test(q));
+  if(gi >= 0){ let diff = (gi - oggi.getDay() + 7) % 7; if(diff === 0) diff = 7; return agg(diff); }
+  return "";
+}
+const vcMaiuscola = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+function vcLuogo(w){ return /^(di|da|del|della|dei|delle|e|in)$/.test(vcN(w)) ? w.toLowerCase() : vcMaiuscola(w.toLowerCase()); }
+// «crea trasferta a Prato Nevoso il 12 gennaio, costo 300 euro, quota 15 euro»
+function vcTrasferta(testo, q, oggiFn){
+  const tok = String(testo).trim().split(/\s+/);
+  let j = tok.findIndex(w => /^trasfert/.test(vcN(w))) + 1;
+  if(j < tok.length && /^(a|ad|per|verso|di|al|alla|allo|in|da)$/.test(vcN(tok[j]))) j++;
+  const STOP = new RegExp("^(il|del|data|costo|costa|costi|quota|servono|spesa|e|con|euro|domani|dopodomani|oggi|" + VC_GIORNI.join("|") + "|" + VC_MESI.join("|") + "|\\d.*)$");
+  const parole = [];
+  for(; j < tok.length; j++){ const n = vcN(tok[j]); if(!n || STOP.test(n)) break; parole.push(vcLuogo(tok[j])); }
+  if(!parole.length) return { errore:"Di' dove: per esempio «crea trasferta a Prato Nevoso il 12 gennaio»." };
+  const num = re => { const m = re.exec(q); const v = m ? Number((m[1] || m[2] || "").replace(",", ".")) : 0; return isFinite(v) && v > 0 ? v : 0; };
+  const costo = num(/(?:costo|costa|costi|servono|spesa)\D{0,14}?(\d+(?:[.,]\d{1,2})?)/);
+  const quota = num(/(?:quota|a bambino|a testa|a persona)\D{0,14}?(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*(?:euro|€)?\s*(?:a bambino|a testa|a persona)/);
+  return { ok:true, tipo:"trasferta", nome:"Trasferta a " + parole.join(" "), d:vcDataFutura(q, oggiFn), costo, quota, trovati:[], ambigui:[] };
+}
+// motivo di una voce Dare/Avere: quello che segue «per» o «di» (senza nome del bambino, cifre e «euro»)
+function vcDescr(testo, nomiTok){
+  const tok = String(testo).trim().split(/\s+/), n = tok.map(vcN), i = n.findIndex(w => /^(per|di|causale|motivo)$/.test(w));
+  if(i < 0) return "";
+  const r = [];
+  for(let k = i + 1; k < tok.length; k++){
+    const w = n[k]; if(!w || nomiTok.has(w) || /^\d/.test(w) || /^(euro|eur|€)$/.test(w) || vcParolaNum(w) !== null) continue;
+    r.push(tok[k]);
+  }
+  const PREP = /^(a|ad|da|al|alla|e)$/, ART = /^(la|il|lo|le|i|gli|un|una|uno|l|dell|della|del)$/;
+  while(r.length && PREP.test(vcN(r[r.length - 1]))) r.pop();
+  while(r.length && (PREP.test(vcN(r[0])) || ART.test(vcN(r[0])))) r.shift();
+  return r.length ? vcMaiuscola(r.join(" ")) : "";
+}
 function vcInterpreta(testo, persone, oggiFn){
   const q = vcN(testo); if(!q) return { errore:"Scrivi o detta un comando." };
+  if(/\btrasfert\w*\b/.test(q) && /\b(crea|creare|nuova|nuovo|aggiungi|aggiungere|fai|organizza|prepara)\b/.test(q)) return vcTrasferta(testo, q, oggiFn);
   let tipo = "", ski = "";
-  if(/\b(ski ?room|skiroom|sciolina|spianatura|riparazion\w*|lamine|preparazione)\b/.test(q)){
+  const haImporto = /\d/.test(q) || /€|\beuro\b/.test(q);
+  if(/\bsaldat\w*|\bsalda\b|\bsaldare\b/.test(q)) tipo = "saldato";
+  else if(/\b(addebit\w*|deve|devono|in dare|dare|a carico)\b/.test(q)) tipo = "dare";
+  else if(/\b(accredit\w*|in avere|avere|a credito)\b/.test(q)) tipo = "avere";
+  else if(/\b(ski ?room|skiroom|sciolina|spianatura|riparazion\w*|lamine|preparazione)\b/.test(q)){
     tipo = "ski";
     ski = /riparazion/.test(q) ? "riparazioni" : /spianatura/.test(q) ? "spianatura" : /sciolina/.test(q) && !/complet/.test(q) ? "sciolina" : "completa";
   } else if(/\bacconto\b|\bacconti\b/.test(q)) tipo = "acconto";
-  else if(/\b(versament\w*|versato|versa|pagato|pagamento|paga|ha dato|ricevuto|incassat\w*)\b/.test(q)) tipo = "versamento";
-  else if(/\b(pranz\w*|mangiat\w*|mangia|presente|presenza)\b/.test(q)) tipo = "pranzo";
-  if(!tipo) return { errore:"Non ho capito il comando. Prova: «pranzo a Rossi Mario», «Rossi ha versato 50 euro», «sciolina a Bianchi»." };
+  else if(/\b(versament\w*|versato|versa|pagato|pagamento|paga|ha dato|ricevuto|incassat\w*|pacchetto|abbonamento)\b/.test(q)) tipo = "versamento";
+  else if(/\b(pranz\w*|mangiat\w*|mangia|presente|presenza)\b/.test(q)) tipo = haImporto ? "versamento" : "pranzo";
+  if(!tipo) return { errore:"Non ho capito il comando. Prova: «pranzo a Rossi Mario», «Rossi ha versato 130 euro», «sciolina a Bianchi», «addebita 20 euro a Rossi per la maglia», «crea trasferta a Prato Nevoso»." };
   let eur = 0;
-  if(tipo === "versamento" || tipo === "acconto"){ eur = vcImporto(q); if(!(eur > 0)) return { errore:"Non ho capito la cifra. Di' per esempio «50 euro»." }; }
+  if(tipo === "versamento" || tipo === "acconto" || tipo === "dare" || tipo === "avere"){
+    eur = vcImporto(q);
+    if(!(eur > 0) && tipo === "versamento" && /\b(pacchetto|abbonamento|quota)\b/.test(q)) eur = 130;   // il pacchetto pranzi standard
+    if(!(eur > 0)) return { errore:"Non ho capito la cifra. Di' per esempio «50 euro»." };
+  }
   // nomi: confronto parola per parola con cognome e nome di ogni atleta
   const P = new Set(q.split(" ")), contiene = v => { const t = vcN(v).split(" ").filter(Boolean); return t.length > 0 && t.every(x => P.has(x)); };
   const pieni = [], cogn = [], nomi = [];
@@ -4791,7 +4856,13 @@ function vcInterpreta(testo, persone, oggiFn){
   if(pieni.length) trovati = pieni;
   else { const c = cogn.concat(nomi); if(c.length === 1) trovati = c; else if(c.length > 1) ambigui = c; }
   if(!trovati.length && !ambigui.length) return { errore:"Non trovo nessun atleta in «" + String(testo).trim() + "». Di' cognome e nome." };
-  return { ok:true, tipo, ski, eur, d:vcData(q, oggiFn), trovati, ambigui };
+  let desc = "";
+  if(tipo === "dare" || tipo === "avere"){
+    const nomiTok = new Set();
+    persone.filter(p => trovati.concat(ambigui).indexOf(p.id) >= 0).forEach(p => vcN(p.cognome + " " + p.nome).split(" ").forEach(x => nomiTok.add(x)));
+    desc = vcDescr(testo, nomiTok) || (tipo === "dare" ? "Addebito" : "Accredito");
+  }
+  return { ok:true, tipo, ski, eur, desc, d:vcData(q, oggiFn), trovati, ambigui };
 }
 // ==VOCE-END==
 
@@ -4800,27 +4871,36 @@ function vcInterpreta(testo, persone, oggiFn){
   const $ = id => document.getElementById(id);
   const esc2 = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
   const nome = p => (p.cognome || "") + " " + (p.nome || "");
-  let az = null, scelti = new Set();
+  const DATI = ["dare", "avere", "saldato"];
+  let az = null, scelti = new Set(), occupato = false;
   const msg = (t, ok) => { $("vcMsg").innerHTML = t ? '<span style="color:' + (ok === false ? "#B42318" : ok ? "#15803D" : "inherit") + ';">' + t + "</span>" : ""; };
   const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const euroT = n => "€ " + (Math.round(n * 100) / 100).toString().replace(".", ",");
   function chiudiCard(){ az = null; scelti = new Set(); $("vcCard").style.display = "none"; $("vcCard").innerHTML = ""; }
   function descrizione(){
     const d = az.d === todayISO(0) ? "oggi" : fmtFull(az.d);
     if(az.tipo === "pranzo") return "Segno il <b>pranzo</b> (" + d + ")";
-    if(az.tipo === "versamento") return "Registro un <b>versamento di € " + az.eur + "</b> (" + d + ")";
-    if(az.tipo === "acconto") return "Registro un <b>acconto gare di € " + az.eur + "</b> (" + d + ")";
+    if(az.tipo === "versamento") return "Registro un <b>versamento pranzi di " + euroT(az.eur) + "</b> (" + d + ")";
+    if(az.tipo === "acconto") return "Registro un <b>acconto gare di " + euroT(az.eur) + "</b> (" + d + ")";
+    if(az.tipo === "dare") return "Scrivo in <b>Dare/Avere → Dare</b> " + euroT(az.eur) + " · «" + esc2(az.desc) + "»";
+    if(az.tipo === "avere") return "Scrivo in <b>Dare/Avere → Avere</b> " + euroT(az.eur) + " · «" + esc2(az.desc) + "»";
+    if(az.tipo === "saldato") return "Segno come <b>saldato</b> in Dare/Avere: aggiungo una voce «Saldato» in Avere pari a quello che resta da pagare, e il totale va a zero";
+    if(az.tipo === "trasferta") return "Creo la <b>trasferta</b> «" + esc2(az.nome) + "»<br>Data: " + (az.d ? fmtFull(az.d) : "non detta (la metti dopo)") + (az.costo ? "<br>Soldi che servono: " + euroT(az.costo) : "") + (az.quota ? "<br>Quota a bambino: " + euroT(az.quota) : "");
     return "Aggiungo <b>" + esc2(SKI_LABEL[az.ski]) + "</b> allo Ski room, € " + SKI_PREZZI[az.ski] + " (" + d + ")";
   }
   function disegna(){
     const box = $("vcCard"); box.style.display = "";
+    const senzaNomi = az.tipo === "trasferta";
     const ids = az.trovati.length ? az.trovati : Array.from(scelti);
     const ppl = people.filter(p => ids.indexOf(p.id) >= 0);
     let h = '<div style="font-size:14px; line-height:1.5;">' + descrizione() + "</div>";
-    if(az.ambigui.length){
+    if(senzaNomi){
+    } else if(az.ambigui.length){
       h += '<div style="font-size:13px; margin-top:8px;">Quale bambino? Tocca quelli giusti:</div><div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">' +
         people.filter(p => az.ambigui.indexOf(p.id) >= 0).map(p => '<button data-vcp="' + p.id + '" style="padding:9px 12px; border-radius:999px; border:1px solid ' + (scelti.has(p.id) ? "var(--blue)" : "var(--border)") + '; background:' + (scelti.has(p.id) ? "var(--blue)" : "#fff") + "; color:" + (scelti.has(p.id) ? "#fff" : "var(--ink)") + '; font-weight:700; font-size:13px;">' + esc2(nome(p)) + "</button>").join("") + "</div>";
     } else h += '<div style="font-size:14px; margin-top:6px;">a <b>' + ppl.map(p => esc2(nome(p))).join(", ") + "</b></div>";
-    h += '<div style="display:flex; gap:8px; margin-top:12px;"><button id="vcAnnulla" style="flex:1; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Annulla</button><button id="vcConf" ' + (ppl.length ? "" : "disabled ") + 'style="flex:1; padding:12px 0; border-radius:10px; border:none; background:#15803D; color:#fff; font-weight:800; opacity:' + (ppl.length ? 1 : 0.45) + ';">✅ Conferma</button></div>';
+    const pronto = senzaNomi || ppl.length > 0;
+    h += '<div style="display:flex; gap:8px; margin-top:12px;"><button id="vcAnnulla" style="flex:1; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Annulla</button><button id="vcConf" ' + (pronto ? "" : "disabled ") + 'style="flex:1; padding:12px 0; border-radius:10px; border:none; background:#15803D; color:#fff; font-weight:800; opacity:' + (pronto ? 1 : 0.45) + ';">✅ Conferma</button></div>';
     box.innerHTML = h;
   }
   function interpreta(){
@@ -4830,30 +4910,48 @@ function vcInterpreta(testo, persone, oggiFn){
     if(!r.ok){ msg(esc2(r.errore), false); return; }
     az = r; disegna();
   }
-  function applica(){
-    if(!az) return;
-    const ids = az.trovati.length ? az.trovati : Array.from(scelti);
-    const ppl = people.filter(p => ids.indexOf(p.id) >= 0); if(!ppl.length) return;
-    const esiti = [];
-    const gruppo = nid();
-    ppl.forEach(p => {
-      if(az.tipo === "pranzo"){
-        if(p.attendance[az.d] === 1) esiti.push(nome(p) + ": pranzo già segnato, non cambio nulla");
-        else { p.attendance[az.d] = 1; esiti.push(nome(p) + ": pranzo segnato"); }
-      } else if(az.tipo === "versamento"){
-        if(!p.versamenti) p.versamenti = [];
-        p.versamenti.push({ id:nid(), d:az.d, eur:az.eur }); p.pagato = (p.pagato || 0) + az.eur; esiti.push(nome(p) + ": versamento di € " + az.eur);
-      } else if(az.tipo === "acconto"){
-        if(!p.accGare) p.accGare = [];
-        p.accGare.push({ id:nid(), d:az.d, eur:az.eur }); esiti.push(nome(p) + ": acconto gare di € " + az.eur);
+  async function applica(){
+    if(!az || occupato) return;
+    occupato = true; const btn = $("vcConf"); if(btn){ btn.disabled = true; btn.style.opacity = 0.5; }
+    try{
+      const esiti = []; let errore = "";
+      if(az.tipo === "trasferta"){
+        if(!appState.trasferte) appState.trasferte = [];
+        appState.trasferte.push({ id:nid(), st:currentSeasonId, nome:az.nome, data:az.d || "", costo:az.costo ? String(az.costo) : "", quota:az.quota ? String(az.quota) : "", vengono:[], paganti:[] });
+        saveData(); render();
+        esiti.push("Trasferta «" + az.nome + "» creata" + (az.d ? " (" + fmtFull(az.d) + ")" : "") + ". La trovi in Trasferte.");
       } else {
-        if(!p.skiLog) p.skiLog = [];
-        p.skiLog.push({ id:nid(), a:gruppo, t:az.ski, u:"", g:"", d:az.d, eur:SKI_PREZZI[az.ski] }); esiti.push(nome(p) + ": " + SKI_LABEL[az.ski] + " € " + SKI_PREZZI[az.ski]);
+        const ids = az.trovati.length ? az.trovati : Array.from(scelti);
+        const ppl = people.filter(p => ids.indexOf(p.id) >= 0); if(!ppl.length) return;
+        const gruppo = nid(); let toccato = false;
+        for(const p of ppl){
+          if(az.tipo === "pranzo"){
+            if(p.attendance[az.d] === 1) esiti.push(nome(p) + ": pranzo già segnato, non cambio nulla");
+            else { p.attendance[az.d] = 1; toccato = true; esiti.push(nome(p) + ": pranzo segnato"); }
+          } else if(az.tipo === "versamento"){
+            if(!p.versamenti) p.versamenti = [];
+            p.versamenti.push({ id:nid(), d:az.d, eur:az.eur }); p.pagato = (p.pagato || 0) + az.eur; toccato = true; esiti.push(nome(p) + ": versamento pranzi di " + euroT(az.eur));
+          } else if(az.tipo === "acconto"){
+            if(!p.accGare) p.accGare = [];
+            p.accGare.push({ id:nid(), d:az.d, eur:az.eur }); toccato = true; esiti.push(nome(p) + ": acconto gare di " + euroT(az.eur));
+          } else if(az.tipo === "ski"){
+            if(!p.skiLog) p.skiLog = [];
+            p.skiLog.push({ id:nid(), a:gruppo, t:az.ski, u:"", g:"", d:az.d, eur:SKI_PREZZI[az.ski] }); toccato = true; esiti.push(nome(p) + ": " + SKI_LABEL[az.ski] + " " + euroT(SKI_PREZZI[az.ski]));
+          } else if(DATI.indexOf(az.tipo) >= 0){
+            if(typeof window.dareAvereVoce !== "function"){ errore = "Manca il file dare-avere.js aggiornato su GitHub: carica anche quello."; break; }
+            const r = await window.dareAvereVoce({ id:p.id, lato:az.tipo === "dare" ? "dare" : "avere", eur:az.eur, desc:az.desc, d:az.d, saldato:az.tipo === "saldato" });
+            if(!r.ok){ errore = r.msg; break; }
+            if(r.nulla) esiti.push(nome(p) + ": " + r.msg);
+            else esiti.push(nome(p) + ": " + (r.lato === "dare" ? "Dare " : "Avere ") + euroT(r.eur) + " · «" + r.desc + "»");
+          }
+        }
+        if(toccato){ saveData(); render(); }
       }
-    });
-    saveData(); render();
-    chiudiCard(); $("vcTesto").value = "";
-    msg("✅ Fatto:<br>" + esiti.map(esc2).join("<br>"), true);
+      chiudiCard();
+      if(errore){ msg("⚠️ " + esc2(errore) + (esiti.length ? "<br>Fatto prima:<br>" + esiti.map(esc2).join("<br>") : ""), false); return; }
+      $("vcTesto").value = "";
+      msg("✅ Fatto:<br>" + esiti.map(esc2).join("<br>"), true);
+    } finally { occupato = false; }
   }
   $("vcBtn").addEventListener("click", () => { $("vcOverlay").style.display = "flex"; msg(""); chiudiCard(); setTimeout(() => $("vcTesto").focus(), 50); });
   $("vcNo").addEventListener("click", () => { $("vcOverlay").style.display = "none"; });

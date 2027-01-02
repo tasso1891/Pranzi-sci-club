@@ -19,7 +19,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "821831582537",
   appId: "1:821831582537:web:51bc9804bc708c24369098"
 };
-window.DARE_AVERE_VER = "2027-01-02a";   // deve coincidere con la versione scritta in index.html (controllo «file di versioni diverse»)
+window.DARE_AVERE_VER = "2027-01-02b";   // deve coincidere con la versione scritta in index.html (controllo «file di versioni diverse»)
 const app = getApps().length ? getApp() : initializeApp(FIREBASE_CONFIG);
 const db = getFirestore(app);
 const REF = doc(db, "pranzi", "dare-avere");      // voci del club
@@ -1228,6 +1228,34 @@ function avvia(){
   mostraSezione("atleti");
   codaAvvia();
 }
+// comando a voce: aggiunge una voce Dare/Avere (o «Saldato») a un atleta senza aprire la pagina.
+// Calcola il saldato sui dati appena letti dal cloud, dentro la stessa scrittura.
+window.dareAvereVoce = async function(o){
+  if(!puoVedere()) return { ok:false, msg:"Dare/Avere è riservato: non hai il permesso." };
+  const b = ponte(); if(!b) return { ok:false, msg:"L'app non è pronta: riprova tra un attimo." };
+  const p = (b.people() || []).find(x => x.id === o.id); if(!p) return { ok:false, msg:"Atleta non trovato." };
+  const k = chiave(p), st = b.stagione(), by = nomeOp() || "?", t = new Date().toISOString(), chi = nomeCompleto(p), d = /^\d{4}-\d{2}-\d{2}$/.test(o.d || "") ? o.d : oggi();
+  const ev = []; let fatto = null;
+  try{
+    await cScrivi(cv => {
+      ev.length = 0; fatto = null;
+      let eurv = o.eur, desc = o.desc, lato = o.lato;
+      if(o.saldato){
+        let iscr = [];
+        try{ const g = typeof b.gareDati === "function" ? b.gareDati() : null; iscr = g ? (iscrizioniPerAtleta(g.gare, g.start)[k] || []) : []; }catch(e){}
+        const c = conto(p, cv, b.prezzo(), st, iscr);
+        if(!(c.tot > 0)){ fatto = { nulla:true, tot:c.tot }; return cv; }
+        eurv = c.tot; desc = "Saldato"; lato = "avere";
+      }
+      const nuove = creaVoci({ st, a:k, altro:"", d, desc, eur:eurv, lato, by, t, id:nuovoId(), id2:nuovoId() });
+      ev.push({ t, by, az:"nuova", a:k, a2:"", chi, txt:testoVoce({ lato, eur:eurv, desc }) });
+      fatto = { eur:eurv, lato, desc };
+      return cv.concat(nuove);
+    }, ev);
+  }catch(e){ return { ok:false, msg:"Non salvato: controlla la connessione e riprova." }; }
+  if(fatto && fatto.nulla) return { ok:true, nulla:true, msg:fatto.tot < 0 ? "niente da saldare: è lui ad avere " + eur(-fatto.tot) : "già in pari, niente da saldare" };
+  return { ok:true, eur:fatto.eur, lato:fatto.lato, desc:fatto.desc };
+};
 window.dareAvereOk = () => puoVedere();
 window.dareAvereApri = (sez, q) => {
   if(!puoVedere()) return false;

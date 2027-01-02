@@ -95,6 +95,41 @@ uguale((isc[normK("Bianchi Luca")] || []).map(x => x.tipo + x.eur), ["iscrizione
   uguale(c("pranzo a Rossi").ambigui, [1, 2], "voce: due Rossi = chiede quale");
   ok(!!c("Rossi Mario ha versato").errore, "voce: versamento senza cifra deve dare errore");
   ok(!!c("ciao").errore && !!c("pranzo a Neri Gino").errore, "voce: frasi non capite devono dare errore");
+  // dare/avere, saldato, pacchetto pranzi, trasferte
+  const iso = n => { const d = new Date("2027-01-02T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const ct = t => V.vcInterpreta(t, PP, iso);
+  uguale([c("addebita 20 euro a Rossi Mario per la maglia").tipo, c("addebita 20 euro a Rossi Mario per la maglia").eur, c("addebita 20 euro a Rossi Mario per la maglia").desc], ["dare", 20, "Maglia"], "voce: addebita 20 per la maglia");
+  uguale([c("Bianchi Luca deve 35 euro per le lamine").tipo, c("Bianchi Luca deve 35 euro per le lamine").desc], ["dare", "Lamine"], "voce: deve 35 per le lamine (non è Ski room)");
+  uguale([c("accredita 30 euro a Bianchi per rimborso").tipo, c("accredita 30 euro a Bianchi per rimborso").desc], ["avere", "Rimborso"], "voce: accredita");
+  uguale(c("Rossi Mario ha saldato").tipo, "saldato", "voce: saldato");
+  uguale([c("Rossi Mario ha dato i 130 del pranzo").tipo, c("Rossi Mario ha dato i 130 del pranzo").eur], ["versamento", 130], "voce: i 130 del pranzo");
+  uguale(c("pacchetto pranzi a Bianchi Luca").eur, 130, "voce: pacchetto pranzi = 130");
+  const tr = ct("Crea una nuova trasferta a Colle di Tenda sabato costo 300 euro quota 15 euro");
+  uguale([tr.tipo, tr.nome, tr.d, tr.costo, tr.quota], ["trasferta", "Trasferta a Colle di Tenda", "2027-01-09", 300, 15], "voce: trasferta con sabato, costo e quota");
+  uguale([ct("crea trasferta a Prato Nevoso il 12 gennaio").nome, ct("crea trasferta a Prato Nevoso il 12 gennaio").d], ["Trasferta a Prato Nevoso", "2027-01-12"], "voce: trasferta il 12 gennaio");
+  uguale(ct("aggiungi trasferta a Limone domani").d, "2027-01-03", "voce: trasferta domani");
+  ok(!!ct("crea trasferta").errore, "voce: trasferta senza luogo deve dare errore");
+}
+
+// ---------- 2c) ponte dei comandi a voce verso Dare/Avere ----------
+{
+  const a3 = src.indexOf("window.dareAvereVoce = async function"), b3 = src.indexOf("window.dareAvereOk");
+  ok(a3 >= 0 && b3 > a3, "In dare-avere.js manca window.dareAvereVoce");
+  if(a3 >= 0 && b3 > a3){
+    let store = [], n = 0;
+    const gente = [{ id: 1, cognome: "Rossi", nome: "Mario", attendance: { "2027-01-01": 1, "2027-01-02": 1 }, pagato: 13, skiLog: [{ eur: 20 }], accGare: [] }];
+    const cScrivi = async (fn) => { store = fn(store); };
+    const F = new Function("window", "ponte", "puoVedere", "cScrivi", "nomeOp", "oggi", "nuovoId", "nomeCompleto", src.slice(a, b) + "\n" + src.slice(a3, b3) + "\nreturn window.dareAvereVoce;");
+    const fn = F({}, () => ({ people: () => gente, stagione: () => "s1", prezzo: () => 13, gareDati: () => ({ gare: [], start: [] }) }), () => true, cScrivi, () => "Test", () => "2027-01-02", () => "id" + (++n), p => p.cognome + " " + p.nome);
+    await fn({ id: 1, lato: "dare", eur: 20, desc: "Maglia", d: "2027-01-02" });
+    await fn({ id: 1, lato: "avere", eur: 5, desc: "Rimborso", d: "2027-01-02" });
+    const r1 = await fn({ id: 1, saldato: true });   // pranzi 26 + ski 20 + maglia 20 - versato 13 - rimborso 5 = 48
+    uguale([r1.eur, r1.desc, r1.lato], [48, "Saldato", "avere"], "ponte voce: «Saldato» = quello che resta (48)");
+    const r2 = await fn({ id: 1, saldato: true });
+    ok(r2.nulla === true, "ponte voce: se è già in pari non aggiunge niente");
+    const tot = L.conto(gente[0], store, 13, "s1", []).tot;
+    uguale(tot, 0, "ponte voce: dopo «Saldato» il totale è zero");
+  }
 }
 
 // ---------- 3) confronto con la mail serale (Python) ----------
