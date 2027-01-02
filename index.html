@@ -696,7 +696,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Allenatori gratis</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Allenatori nei giorni</div>
 </div>
 
 <div class="savebar">
@@ -1768,7 +1768,7 @@ function renderDaysList(){
       } else {
         tags = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">` +
           attendees.slice().sort((a,b)=>a.cognome.localeCompare(b.cognome))
-            .map(a=>`<span class="attendee-tag">${a.cognome} ${a.nome}</span>`).join("") +
+            .map(a=>`<span class="attendee-tag"${eAllenatore(a)?' style="background:#FFF4D6; border-color:#F2C14E;"':""}>${a.cognome} ${a.nome}${eAllenatore(a)?" 🎿":""}</span>`).join("") +
           `</div>`;
       }
     }
@@ -1778,7 +1778,7 @@ function renderDaysList(){
           <div class="avatar" style="border-radius:10px;">${dt.getDate()}</div>
           <div class="name-block">
             <div class="name">${fmtFull(date)}</div>
-            <div class="sub">${attendees.length} iscritti a pranzo</div>
+            <div class="sub">${attendees.filter(x=>!eAllenatore(x)).length} iscritti a pranzo${attendees.some(eAllenatore)?` <b style="color:var(--blue-dark);">+${attendees.filter(eAllenatore).length} ${attendees.filter(eAllenatore).length===1?"allenatore":"allenatori"}</b>`:""}</div>
           </div>
           <svg class="chevron ${isOpen?"open":""}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
