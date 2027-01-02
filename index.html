@@ -274,7 +274,7 @@
       </div>
       <div id="homeCercaRis" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; margin-top:8px; overflow:hidden;"></div>
       <button id="vcBtn" class="reset-btn" style="width:100%; justify-content:center; margin-top:8px; padding:11px 0; font-size:14px; font-weight:700; color:var(--blue-dark);">🎤 Detta un comando</button>
-      <div id="dfBox" style="display:none; margin-top:10px; background:#fff; border:1px solid var(--border); border-radius:14px; overflow:hidden;"></div>
+      <div id="dfBox" style="display:none; margin-top:10px; background:#FFF4D6; border:1px solid #F2C14E; border-radius:14px; overflow:hidden;"></div>
     </div>
     <button class="home-btn" data-go="registra"><span class="ico">🍽️</span><b>Pranzi</b><small>presenze e resoconto</small></button>
     <button class="home-btn" data-go="persone"><span class="ico">🧒</span><b>Atleti</b><small>versamenti, gruppo, anno</small></button>
@@ -692,7 +692,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Solleciti Dare/Avere</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Avviso sondaggio</div>
 </div>
 
 <div class="savebar">
@@ -4985,50 +4985,16 @@ function vcInterpreta(testo, persone, oggiFn){
     });
   }
 })();
-// ---- «Da fare oggi»: riepilogo in home, in sola lettura (non cambia nessun dato) ----
-function dfElenco(){
-  const oggi = todayISO(0), tra = n => todayISO(n), righe = [];
-  const quando = d => { const x = parseDate(d); return DAYS_IT[x.getDay()] + " " + x.getDate() + " " + MONTHS_IT[x.getMonth()]; };
-  // 1) pranzi: chi deve versare e chi sta finendo il credito
-  const debiti = [], pochi = [];
-  people.forEach(p=>{
-    const res = Math.round(((p.pagato || 0) - pastiConsumati(p) * PREZZO_PASTO) * 100) / 100;
-    const nm = p.cognome + " " + p.nome;
-    if(res < 0) debiti.push({ nm, v:-res });
-    else if((p.pagato || 0) > 0 && res < 2 * PREZZO_PASTO) pochi.push({ nm, v:res });
-  });
-  debiti.sort((a,b)=>b.v - a.v); pochi.sort((a,b)=>a.v - b.v);
-  const chips = (L, txt) => L.slice(0, 8).map(x=>'<button data-dfp="' + encodeURIComponent(x.nm) + '" style="margin:4px 6px 0 0; padding:6px 10px; border-radius:999px; border:1px solid var(--border); background:#F7F9FC; font-size:12.5px; font-weight:700;">' + esc(x.nm) + " · € " + String(x.v).replace(".", ",") + "</button>").join("") + (L.length > 8 ? '<span style="font-size:12px; color:var(--ink-soft);"> e altri ' + (L.length - 8) + "</span>" : "");
-  if(debiti.length) righe.push({ ic:"💶", t:debiti.length + (debiti.length === 1 ? " atleta deve" : " atleti devono") + " versare i pranzi", s:"In tutto € " + String(Math.round(debiti.reduce((t,x)=>t + x.v, 0) * 100) / 100).replace(".", ","), extra:chips(debiti), go:"persone" });
-  if(pochi.length) righe.push({ ic:"🍽️", t:pochi.length + (pochi.length === 1 ? " atleta ha" : " atleti hanno") + " il credito quasi finito", s:"Meno di 2 pasti (€ " + (2 * PREZZO_PASTO) + ") rimasti", extra:chips(pochi), go:"persone" });
-  // 2) gare nei prossimi 7 giorni
-  (gareLive() || []).filter(g=>g.d && g.d >= oggi && g.d <= tra(7)).sort((a,b)=>a.d < b.d ? -1 : 1).forEach(g=>righe.push({ ic:"🏁", t:g.titolo || "Gara", s:quando(g.d) + (g.d === oggi ? " · oggi" : ""), go:"gare" }));
-  // 3) trasferte nei prossimi 14 giorni
-  trLista().filter(t=>t.data && t.data >= oggi && t.data <= tra(14)).sort((a,b)=>a.data < b.data ? -1 : 1).forEach(t=>{
-    const vie = (t.vengono || []).length, pag = (t.paganti || []).length;
-    righe.push({ ic:"🚌", t:t.nome || "Trasferta", s:quando(t.data) + " · " + pag + (pag === 1 ? " ha pagato" : " hanno pagato") + (vie ? " su " + vie + " che vengono" : ""), go:"trasferte" });
-  });
-  // 4) sondaggi aperti
-  soLista().filter(q=>q.aperto !== false).forEach(q=>righe.push({ ic:"📣", t:"Sondaggio aperto: " + (q.titolo || ""), s:"Chiudilo quando hai tutte le risposte", go:"sondaggi" }));
-  // 5) backup
-  const gg = bkGiorni();
-  if(gg === null || gg >= 30) righe.push({ ic:"💾", t:"Fai un backup dell'app", s:gg === null ? "Mai fatto su questo telefono" : "Ultimo: " + gg + " giorni fa", bk:true });
-  return righe;
-}
+// ---- Avviso in home: c'è un sondaggio ancora aperto (solo lettura, sparisce quando lo chiudi) ----
 function renderDaFare(){
   const box = document.getElementById("dfBox"); if(!box) return;
-  if(vistaArchivio() || !people.length){ box.style.display = "none"; return; }
-  let r = []; try{ r = dfElenco(); }catch(e){ box.style.display = "none"; return; }
+  let aperti = [];
+  try{ aperti = vistaArchivio() ? [] : soLista().filter(q=>q.aperto !== false); }catch(e){ aperti = []; }
+  if(!aperti.length){ box.style.display = "none"; box.innerHTML = ""; return; }
   box.style.display = "";
-  const riga = (x, i)=>'<div style="padding:10px 12px;' + (i ? " border-top:1px solid var(--border);" : "") + '"><button ' + (x.bk ? 'data-dfbk="1"' : 'data-dfgo="' + x.go + '"') + ' style="display:flex; width:100%; gap:10px; align-items:center; text-align:left; background:none; border:none; padding:0;"><span style="font-size:20px;">' + x.ic + '</span><span style="flex:1; min-width:0;"><b style="display:block; font-size:14px;">' + esc(x.t) + '</b><small style="color:var(--ink-soft);">' + esc(x.s) + "</small></span></button>" + (x.extra ? '<div style="margin-top:2px;">' + x.extra + "</div>" : "") + "</div>";
-  box.innerHTML = '<div style="padding:10px 12px 6px; font-size:13px; font-weight:800; color:var(--blue-dark);">📋 Da fare oggi</div>' + (r.length ? r.map(riga).join("") : '<div style="padding:4px 12px 12px; font-size:13.5px; color:var(--ink-soft);">Tutto a posto ✅ Niente da segnalare.</div>');
+  box.innerHTML = '<button style="display:flex; width:100%; gap:10px; align-items:center; text-align:left; background:none; border:0; padding:11px 12px; font:inherit; color:inherit; cursor:pointer;"><span style="font-size:22px;">📣</span><span style="flex:1;"><b style="display:block; font-size:14px;">' + (aperti.length === 1 ? "Sondaggio ancora aperto" : aperti.length + " sondaggi ancora aperti") + '</b><span style="font-size:12.5px; color:#7A4B00;">' + esc(aperti.map(q=>q.titolo || "").filter(Boolean).join(" · ")) + ' · tocca per vedere le risposte</span></span></button>';
 }
-document.getElementById("dfBox").addEventListener("click", e=>{
-  const p = e.target.closest("[data-dfp]"), g = e.target.closest("[data-dfgo]"), b = e.target.closest("[data-dfbk]");
-  if(p) hcVai("per|" + p.dataset.dfp);
-  else if(g) setTab(g.dataset.dfgo);
-  else if(b) document.getElementById("bkBtn").click();
-});
+document.getElementById("dfBox").addEventListener("click", ()=>setTab("sondaggi"));
 </script>
 </body>
 </html>
