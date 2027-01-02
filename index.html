@@ -273,6 +273,7 @@
         <input id="homeCerca" placeholder="Cerca un bambino, una gara, uno sci…" autocomplete="off">
       </div>
       <div id="homeCercaRis" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; margin-top:8px; overflow:hidden;"></div>
+      <button id="vcBtn" class="reset-btn" style="width:100%; justify-content:center; margin-top:8px; padding:11px 0; font-size:14px; font-weight:700; color:var(--blue-dark);">🎤 Detta un comando</button>
     </div>
     <button class="home-btn" data-go="registra"><span class="ico">🍽️</span><b>Pranzi</b><small>presenze e resoconto</small></button>
     <button class="home-btn" data-go="persone"><span class="ico">🧒</span><b>Atleti</b><small>versamenti, gruppo, anno</small></button>
@@ -299,6 +300,27 @@
     <div id="stLista" style="font-size:14px; line-height:1.45;">Controllo in corso…</div>
     <button id="stAggiorna" style="width:100%; margin-top:12px; padding:11px 0; border-radius:10px; border:none; background:var(--blue-dark); color:#fff; font-weight:800;">↻ Ricontrolla</button>
     <button id="stNo" style="width:100%; margin-top:8px; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Chiudi</button>
+  </div>
+</div>
+
+<div id="vcOverlay" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(15,27,61,.6); align-items:center; justify-content:center; padding:18px;">
+  <div style="background:#fff; border-radius:18px; padding:20px; width:100%; max-width:400px; max-height:88vh; overflow:auto;">
+    <h2 style="margin:0 0 6px; color:var(--blue-dark); font-size:20px;">🎤 Comando a voce</h2>
+    <div style="font-size:12.5px; color:var(--ink-soft); line-height:1.45; margin-bottom:8px;">Detta o scrivi una frase semplice. Prima di salvare ti faccio vedere cosa ho capito.</div>
+    <input id="vcTesto" placeholder="es. pranzo a Rossi Mario" autocomplete="off" style="width:100%; padding:12px; border-radius:10px; border:1px solid var(--border); font-size:16px;">
+    <div style="display:flex; gap:8px; margin-top:8px;">
+      <button id="vcParla" style="flex:1; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--blue-dark); font-weight:800;">🎤 Parla</button>
+      <button id="vcVai" style="flex:1; padding:12px 0; border-radius:10px; border:none; background:var(--blue); color:#fff; font-weight:800;">Capito</button>
+    </div>
+    <div id="vcMsg" style="font-size:13px; line-height:1.45; min-height:16px; margin-top:10px;"></div>
+    <div id="vcCard" style="display:none; margin-top:8px; border:1px solid var(--border); border-radius:12px; padding:12px; background:#F7F9FC;"></div>
+    <details style="margin-top:12px; font-size:12.5px; color:var(--ink-soft); line-height:1.5;"><summary style="font-weight:700; cursor:pointer;">Cosa posso capire</summary>
+      <div style="margin-top:6px;">• <b>Pranzo:</b> «pranzo a Rossi Mario», «Bianchi Luca ha mangiato» (anche «ieri»)<br>
+      • <b>Versamento:</b> «Rossi Mario ha versato 50 euro»<br>
+      • <b>Acconto gare:</b> «acconto gare 30 euro a Verdi Elia»<br>
+      • <b>Ski room:</b> «sciolina a Bianchi», «spianatura a Rossi Anna», «riparazioni varie a Verdi», «ski room completa a …»<br>
+      Se il microfono del tasto non parte, usa quello della tastiera (🎤 in basso a destra) nel campo di scrittura.</div></details>
+    <button id="vcNo" style="width:100%; margin-top:12px; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Chiudi</button>
   </div>
 </div>
 
@@ -667,7 +689,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Controlli di affidabilità</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Comandi a voce</div>
 </div>
 
 <div class="savebar">
@@ -4704,6 +4726,163 @@ window.addEventListener("load", ()=>setTimeout(()=>{
     document.body.appendChild(b);
   }catch(e){}
 }, 4000));
+</script>
+<script>
+// ==VOCE-START==
+// Comandi a voce / scritti: capisce frasi semplici in italiano («pranzo a Rossi Mario», «Rossi ha versato 50 euro», «sciolina a Bianchi»).
+// Parte "pura": non tocca l'app, restituisce solo cosa ha capito. La conferma e il salvataggio stanno più sotto.
+const VC_UNITA = { zero:0, uno:1, un:1, due:2, tre:3, quattro:4, cinque:5, sei:6, sette:7, otto:8, nove:9, dieci:10, undici:11, dodici:12, tredici:13, quattordici:14, quindici:15, sedici:16, diciassette:17, diciotto:18, diciannove:19 };
+const VC_DECINE = { venti:20, trenta:30, quaranta:40, cinquanta:50, sessanta:60, settanta:70, ottanta:80, novanta:90 };
+const VC_PAROLE = Object.keys(VC_UNITA).concat(Object.keys(VC_DECINE), ["cento", "ventun", "ventuno", "trentun", "quarantun", "cinquantun"]).sort((a, b) => b.length - a.length);
+function vcN(t){ return String(t == null ? "" : t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’`´]/g, " ").replace(/[^a-z0-9€.,\s-]/g, " ").replace(/\s+/g, " ").trim(); }
+// un numero scritto a parole («cinquanta», «centoventi», «ventitre») → 0 se non è un numero
+function vcParolaNum(tok){
+  let pos = 0, tot = 0, cur = 0;
+  while(pos < tok.length){
+    const w = VC_PAROLE.find(x => tok.startsWith(x, pos)); if(!w) return null;
+    pos += w.length;
+    if(w === "cento") cur = (cur || 1) * 100;
+    else if(/^(ventun|ventuno)$/.test(w)) cur += 21;
+    else if(/^trentun$/.test(w)) cur += 31;
+    else if(/^quarantun$/.test(w)) cur += 41;
+    else if(/^cinquantun$/.test(w)) cur += 51;
+    else cur += (w in VC_UNITA) ? VC_UNITA[w] : VC_DECINE[w];
+  }
+  tot += cur; return tot;
+}
+function vcImporto(q){
+  const m = /(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur|euro)/.exec(q) || /(?:€)\s*(\d+(?:[.,]\d{1,2})?)/.exec(q) || /(\d+(?:[.,]\d{1,2})?)/.exec(q);
+  if(m){ const n = Number(m[1].replace(",", ".")); if(isFinite(n) && n > 0) return n; }
+  let run = null, tot = 0, trov = false;
+  q.split(" ").forEach(w => {
+    if(run === false) return;
+    if(w === "e" && trov) return;
+    const v = vcParolaNum(w);
+    if(v === null || w === "") { if(trov) run = false; return; }
+    trov = true; tot += v;
+  });
+  return trov && tot > 0 ? tot : 0;
+}
+function vcData(q, oggiFn){
+  if(/\baltro ?ieri\b|\bl altro ieri\b/.test(q)) return oggiFn(-2);
+  if(/\bieri\b/.test(q)) return oggiFn(-1);
+  return oggiFn(0);
+}
+function vcInterpreta(testo, persone, oggiFn){
+  const q = vcN(testo); if(!q) return { errore:"Scrivi o detta un comando." };
+  let tipo = "", ski = "";
+  if(/\b(ski ?room|skiroom|sciolina|spianatura|riparazion\w*|lamine|preparazione)\b/.test(q)){
+    tipo = "ski";
+    ski = /riparazion/.test(q) ? "riparazioni" : /spianatura/.test(q) ? "spianatura" : /sciolina/.test(q) && !/complet/.test(q) ? "sciolina" : "completa";
+  } else if(/\bacconto\b|\bacconti\b/.test(q)) tipo = "acconto";
+  else if(/\b(versament\w*|versato|versa|pagato|pagamento|paga|ha dato|ricevuto|incassat\w*)\b/.test(q)) tipo = "versamento";
+  else if(/\b(pranz\w*|mangiat\w*|mangia|presente|presenza)\b/.test(q)) tipo = "pranzo";
+  if(!tipo) return { errore:"Non ho capito il comando. Prova: «pranzo a Rossi Mario», «Rossi ha versato 50 euro», «sciolina a Bianchi»." };
+  let eur = 0;
+  if(tipo === "versamento" || tipo === "acconto"){ eur = vcImporto(q); if(!(eur > 0)) return { errore:"Non ho capito la cifra. Di' per esempio «50 euro»." }; }
+  // nomi: confronto parola per parola con cognome e nome di ogni atleta
+  const P = new Set(q.split(" ")), contiene = v => { const t = vcN(v).split(" ").filter(Boolean); return t.length > 0 && t.every(x => P.has(x)); };
+  const pieni = [], cogn = [], nomi = [];
+  persone.forEach(p => {
+    const c = contiene(p.cognome), n = contiene(p.nome);
+    if(c && n) pieni.push(p.id); else if(c) cogn.push(p.id); else if(n && vcN(p.nome).length >= 3) nomi.push(p.id);
+  });
+  let trovati = [], ambigui = [];
+  if(pieni.length) trovati = pieni;
+  else { const c = cogn.concat(nomi); if(c.length === 1) trovati = c; else if(c.length > 1) ambigui = c; }
+  if(!trovati.length && !ambigui.length) return { errore:"Non trovo nessun atleta in «" + String(testo).trim() + "». Di' cognome e nome." };
+  return { ok:true, tipo, ski, eur, d:vcData(q, oggiFn), trovati, ambigui };
+}
+// ==VOCE-END==
+
+// ---- finestra «Comando a voce» ----
+(function(){
+  const $ = id => document.getElementById(id);
+  const esc2 = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  const nome = p => (p.cognome || "") + " " + (p.nome || "");
+  let az = null, scelti = new Set();
+  const msg = (t, ok) => { $("vcMsg").innerHTML = t ? '<span style="color:' + (ok === false ? "#B42318" : ok ? "#15803D" : "inherit") + ';">' + t + "</span>" : ""; };
+  const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function chiudiCard(){ az = null; scelti = new Set(); $("vcCard").style.display = "none"; $("vcCard").innerHTML = ""; }
+  function descrizione(){
+    const d = az.d === todayISO(0) ? "oggi" : fmtFull(az.d);
+    if(az.tipo === "pranzo") return "Segno il <b>pranzo</b> (" + d + ")";
+    if(az.tipo === "versamento") return "Registro un <b>versamento di € " + az.eur + "</b> (" + d + ")";
+    if(az.tipo === "acconto") return "Registro un <b>acconto gare di € " + az.eur + "</b> (" + d + ")";
+    return "Aggiungo <b>" + esc2(SKI_LABEL[az.ski]) + "</b> allo Ski room, € " + SKI_PREZZI[az.ski] + " (" + d + ")";
+  }
+  function disegna(){
+    const box = $("vcCard"); box.style.display = "";
+    const ids = az.trovati.length ? az.trovati : Array.from(scelti);
+    const ppl = people.filter(p => ids.indexOf(p.id) >= 0);
+    let h = '<div style="font-size:14px; line-height:1.5;">' + descrizione() + "</div>";
+    if(az.ambigui.length){
+      h += '<div style="font-size:13px; margin-top:8px;">Quale bambino? Tocca quelli giusti:</div><div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">' +
+        people.filter(p => az.ambigui.indexOf(p.id) >= 0).map(p => '<button data-vcp="' + p.id + '" style="padding:9px 12px; border-radius:999px; border:1px solid ' + (scelti.has(p.id) ? "var(--blue)" : "var(--border)") + '; background:' + (scelti.has(p.id) ? "var(--blue)" : "#fff") + "; color:" + (scelti.has(p.id) ? "#fff" : "var(--ink)") + '; font-weight:700; font-size:13px;">' + esc2(nome(p)) + "</button>").join("") + "</div>";
+    } else h += '<div style="font-size:14px; margin-top:6px;">a <b>' + ppl.map(p => esc2(nome(p))).join(", ") + "</b></div>";
+    h += '<div style="display:flex; gap:8px; margin-top:12px;"><button id="vcAnnulla" style="flex:1; padding:12px 0; border-radius:10px; border:1px solid var(--border); background:#fff; color:var(--ink-soft); font-weight:800;">Annulla</button><button id="vcConf" ' + (ppl.length ? "" : "disabled ") + 'style="flex:1; padding:12px 0; border-radius:10px; border:none; background:#15803D; color:#fff; font-weight:800; opacity:' + (ppl.length ? 1 : 0.45) + ';">✅ Conferma</button></div>';
+    box.innerHTML = h;
+  }
+  function interpreta(){
+    msg(""); chiudiCard();
+    if(typeof vistaArchivio === "function" && vistaArchivio()){ msg("Stai guardando una stagione passata (sola lettura). Torna alla stagione attuale dalla home.", false); return; }
+    const r = vcInterpreta($("vcTesto").value, people, todayISO);
+    if(!r.ok){ msg(esc2(r.errore), false); return; }
+    az = r; disegna();
+  }
+  function applica(){
+    if(!az) return;
+    const ids = az.trovati.length ? az.trovati : Array.from(scelti);
+    const ppl = people.filter(p => ids.indexOf(p.id) >= 0); if(!ppl.length) return;
+    const esiti = [];
+    const gruppo = nid();
+    ppl.forEach(p => {
+      if(az.tipo === "pranzo"){
+        if(p.attendance[az.d] === 1) esiti.push(nome(p) + ": pranzo già segnato, non cambio nulla");
+        else { p.attendance[az.d] = 1; esiti.push(nome(p) + ": pranzo segnato"); }
+      } else if(az.tipo === "versamento"){
+        if(!p.versamenti) p.versamenti = [];
+        p.versamenti.push({ id:nid(), d:az.d, eur:az.eur }); p.pagato = (p.pagato || 0) + az.eur; esiti.push(nome(p) + ": versamento di € " + az.eur);
+      } else if(az.tipo === "acconto"){
+        if(!p.accGare) p.accGare = [];
+        p.accGare.push({ id:nid(), d:az.d, eur:az.eur }); esiti.push(nome(p) + ": acconto gare di € " + az.eur);
+      } else {
+        if(!p.skiLog) p.skiLog = [];
+        p.skiLog.push({ id:nid(), a:gruppo, t:az.ski, u:"", g:"", d:az.d, eur:SKI_PREZZI[az.ski] }); esiti.push(nome(p) + ": " + SKI_LABEL[az.ski] + " € " + SKI_PREZZI[az.ski]);
+      }
+    });
+    saveData(); render();
+    chiudiCard(); $("vcTesto").value = "";
+    msg("✅ Fatto:<br>" + esiti.map(esc2).join("<br>"), true);
+  }
+  $("vcBtn").addEventListener("click", () => { $("vcOverlay").style.display = "flex"; msg(""); chiudiCard(); setTimeout(() => $("vcTesto").focus(), 50); });
+  $("vcNo").addEventListener("click", () => { $("vcOverlay").style.display = "none"; });
+  $("vcVai").addEventListener("click", interpreta);
+  $("vcTesto").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); interpreta(); } });
+  $("vcCard").addEventListener("click", e => {
+    const c = e.target.closest("[data-vcp]");
+    if(c){ const id = Number(c.dataset.vcp); if(scelti.has(id)) scelti.delete(id); else scelti.add(id); disegna(); return; }
+    if(e.target.closest("#vcAnnulla")){ chiudiCard(); msg("Annullato: non ho salvato niente."); return; }
+    if(e.target.closest("#vcConf")) applica();
+  });
+  // microfono del tasto (non su tutti i telefoni: se non parte c'è quello della tastiera)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR) $("vcParla").style.display = "none";
+  else {
+    let rec = null, attivo = false;
+    $("vcParla").addEventListener("click", () => {
+      if(attivo && rec){ try{ rec.stop(); }catch(e){} return; }
+      try{
+        rec = new SR(); rec.lang = "it-IT"; rec.interimResults = false; rec.maxAlternatives = 1;
+        rec.onstart = () => { attivo = true; $("vcParla").textContent = "⏹ Sto ascoltando…"; msg("Parla adesso, poi aspetta un attimo."); };
+        rec.onresult = ev => { const t = ev.results[0][0].transcript; $("vcTesto").value = t; interpreta(); };
+        rec.onerror = ev => { msg(ev.error === "not-allowed" || ev.error === "service-not-allowed" ? "Il microfono del tasto non è permesso qui. Usa quello della tastiera (🎤 in basso a destra) nel campo di scrittura." : ev.error === "no-speech" ? "Non ho sentito niente: riprova." : "Microfono non disponibile (" + esc2(ev.error) + "). Usa quello della tastiera.", false); };
+        rec.onend = () => { attivo = false; $("vcParla").textContent = "🎤 Parla"; };
+        rec.start();
+      }catch(e){ msg("Il microfono non parte. Usa quello della tastiera (🎤 in basso a destra).", false); }
+    });
+  }
+})();
 </script>
 </body>
 </html>

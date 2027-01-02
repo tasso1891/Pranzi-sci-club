@@ -77,6 +77,26 @@ const isc = iscrizioniPerAtleta(gare, start);
 uguale((isc[K] || []).map(x => x.tipo + x.eur), ["iscrizione10", "skipass15"], "Rossi: iscrizione + skipass una volta sola");
 uguale((isc[normK("Bianchi Luca")] || []).map(x => x.tipo + x.eur), ["iscrizione10"], "Bianchi: solo iscrizione (skipass escluso)");
 
+// ---------- 2b) comandi a voce ----------
+{
+  const idx = leggi("index.html"), a2 = idx.indexOf("// ==VOCE-START=="), b2 = idx.indexOf("// ==VOCE-END==");
+  ok(a2 >= 0 && b2 > a2, "In index.html manca la parte dei comandi a voce (VOCE-START/VOCE-END)");
+  const V = new Function(idx.slice(a2, b2) + "\nreturn { vcInterpreta };")();
+  const PP = [{ id: 1, cognome: "Rossi", nome: "Mario" }, { id: 2, cognome: "Rossi", nome: "Anna" }, { id: 3, cognome: "Bianchi", nome: "Luca" }, { id: 4, cognome: "De Luca", nome: "Sara" }];
+  const oggiF = n => "D" + n, c = t => V.vcInterpreta(t, PP, oggiF);
+  uguale([c("pranzo a Rossi Mario").tipo, c("pranzo a Rossi Mario").trovati], ["pranzo", [1]], "voce: pranzo a Rossi Mario");
+  uguale([c("Bianchi Luca ha mangiato ieri").trovati, c("Bianchi Luca ha mangiato ieri").d], [[3], "D-1"], "voce: ieri");
+  uguale([c("Rossi Mario ha versato 50 euro").tipo, c("Rossi Mario ha versato 50 euro").eur], ["versamento", 50], "voce: versamento 50");
+  uguale(c("Bianchi ha pagato venti euro").eur, 20, "voce: venti euro");
+  uguale(c("Sara De Luca ha versato centoventi euro").eur, 120, "voce: centoventi");
+  uguale(c("Bianchi ha versato 13,50 euro").eur, 13.5, "voce: 13,50");
+  uguale([c("acconto gare 30 euro a Bianchi").tipo, c("acconto gare 30 euro a Bianchi").eur], ["acconto", 30], "voce: acconto gare");
+  uguale([c("sciolina a Bianchi").ski, c("riparazioni varie a Bianchi").ski, c("spianatura Bianchi").ski, c("ski room completa Bianchi").ski], ["sciolina", "riparazioni", "spianatura", "completa"], "voce: tipi Ski room");
+  uguale(c("pranzo a Rossi").ambigui, [1, 2], "voce: due Rossi = chiede quale");
+  ok(!!c("Rossi Mario ha versato").errore, "voce: versamento senza cifra deve dare errore");
+  ok(!!c("ciao").errore && !!c("pranzo a Neri Gino").errore, "voce: frasi non capite devono dare errore");
+}
+
 // ---------- 3) confronto con la mail serale (Python) ----------
 function trova(nome, dir = ".", prof = 0){
   if(prof > 3) return null;
