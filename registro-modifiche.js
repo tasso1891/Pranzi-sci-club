@@ -4,6 +4,7 @@ import {initializeApp, getApps, getApp} from "https://www.gstatic.com/firebasejs
 import {getAuth, onAuthStateChanged} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js";
 import {getFirestore, doc, getDoc, runTransaction} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
+window.REGISTRO_VER = "2027-01-02a";   // deve coincidere con la versione scritta in index.html
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCt9D9Uomu3rNhDq1qDICuWnUdZJjmLlow",
   authDomain: "gestionale-422df.firebaseapp.com",

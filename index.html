@@ -667,7 +667,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 1 gen · Stato: spazio usato</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Controlli di affidabilità</div>
 </div>
 
 <div class="savebar">
@@ -1121,6 +1121,10 @@ async function stControlla(){
     r.push(stRiga(mancanti === 0, "Pagine dei genitori", bambini.length + " link · ultima pubblicazione " + stQuando(ultimo) + (mancanti ? "<br>" + mancanti + " pagine non ancora pubblicate: tocca «Aggiorna ora» in Genitori." : "")));
     r.push(stRiga(!!cg && !!nu, "Calendario gare e numeri utili", "gare: " + (cg ? stQuando(cg.aggiornato ? new Date(cg.aggiornato) : null) : "non pubblicato") + " · numeri: " + (nu ? stQuando(nu.aggiornato ? new Date(nu.aggiornato) : null) : "non pubblicati")));
   }catch(e){ r.push(stRiga(false, "Pagine dei genitori", "Non riesco a controllarle: " + skEsc(String((e && (e.code || e.message)) || e)))); }
+  try{
+    const vf = window.versioniFile();
+    r.push(stRiga(vf.diversi.length === 0, "File dell'app", vf.diversi.length === 0 ? "Tutti i file sono della stessa versione (" + window.APP_VER + ")." : "Versioni diverse: " + Object.keys(vf.v).map(k => k + " " + (vf.v[k] || "NON caricato")).join(" · ") + "<br>Chiudi e riapri l'app con Internet; se resta così, carica di nuovo il file su GitHub."));
+  }catch(e){}
   const gg = bkGiorni();
   r.push(stRiga(gg !== null && gg < 30, "Backup dell'app", gg === null ? "Mai fatto su questo telefono: tocca 💾 Backup." : (gg === 0 ? "Fatto oggi." : "Fatto " + gg + " giorni fa.") + (gg >= 30 ? " Conviene rifarlo." : "")));
   box.innerHTML = r.join("");
@@ -4681,5 +4685,25 @@ onAuthStateChanged(auth, async u=>{
   } };</script>
 <script type="module" src="registro-modifiche.js"></script>
 <script type="module" src="dare-avere.js"></script>
+<script>
+// Controllo «file di versioni diverse»: index.html, dare-avere.js e registro-modifiche.js devono avere la stessa versione.
+window.APP_VER = "2027-01-02a";
+window.versioniFile = function(){
+  const v = { "index.html": window.APP_VER, "dare-avere.js": window.DARE_AVERE_VER || null, "registro-modifiche.js": window.REGISTRO_VER || null };
+  const online = navigator.onLine;
+  const diversi = Object.keys(v).filter(k => v[k] !== window.APP_VER && (v[k] || online));
+  return { v, diversi };
+};
+window.addEventListener("load", ()=>setTimeout(()=>{
+  try{
+    const r = window.versioniFile(); if(!r.diversi.length) return;
+    const b = document.createElement("div");
+    b.style.cssText = "position:fixed; left:8px; right:8px; top:calc(env(safe-area-inset-top,0px) + 8px); z-index:200; background:#B42318; color:#fff; border-radius:12px; padding:12px 40px 12px 14px; font-size:13px; line-height:1.4; box-shadow:0 6px 20px rgba(0,0,0,.3);";
+    b.innerHTML = "<b>⚠️ Aggiornamento incompleto</b><br>Questi file non sono aggiornati: " + r.diversi.join(", ") + ".<br>Chiudi l'app e riaprila con Internet. Se il messaggio resta, su GitHub manca da caricare il file indicato." + '<button style="position:absolute; right:6px; top:4px; background:none; border:none; color:#fff; font-size:22px;" aria-label="Chiudi">×</button>';
+    b.querySelector("button").onclick = ()=>b.remove();
+    document.body.appendChild(b);
+  }catch(e){}
+}, 4000));
+</script>
 </body>
 </html>

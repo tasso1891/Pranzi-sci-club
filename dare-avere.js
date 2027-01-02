@@ -19,6 +19,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "821831582537",
   appId: "1:821831582537:web:51bc9804bc708c24369098"
 };
+window.DARE_AVERE_VER = "2027-01-02a";   // deve coincidere con la versione scritta in index.html (controllo «file di versioni diverse»)
 const app = getApps().length ? getApp() : initializeApp(FIREBASE_CONFIG);
 const db = getFirestore(app);
 const REF = doc(db, "pranzi", "dare-avere");      // voci del club
