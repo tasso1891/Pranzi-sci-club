@@ -19,7 +19,7 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "821831582537",
   appId: "1:821831582537:web:51bc9804bc708c24369098"
 };
-window.DARE_AVERE_VER = "2027-01-02b";   // deve coincidere con la versione scritta in index.html (controllo «file di versioni diverse»)
+window.DARE_AVERE_VER = "2027-01-02c";   // deve coincidere con la versione scritta in index.html (controllo «file di versioni diverse»)
 const app = getApps().length ? getApp() : initializeApp(FIREBASE_CONFIG);
 const db = getFirestore(app);
 const REF = doc(db, "pranzi", "dare-avere");      // voci del club
@@ -457,6 +457,12 @@ function sciDaVoci(voci, st, nomeDi){
       return { voce:v.id, a:v.a, atleta:nomeDi(v.a), d:v.d || "", prezzo:Number(v.eur) || 0, desc:v.desc || "", nome:nome || "Sci di " + String(nomeDi(v.a)).split(" ")[0] };
     }).sort((x, y) => String(x.atleta).localeCompare(String(y.atleta), "it"));
 }
+// testo del sollecito WhatsApp: nome dell'atleta, voci (come in datiEstratto) e saldo da versare
+function testoSollecito(nome, righe, tot){
+  const e = n => String(tondo(n)).replace(".", ",");
+  const L = (righe || []).filter(r => (Number(r.dare) || 0) > 0 || (Number(r.avere) || 0) > 0).slice(-12).map(r => "• " + (r.desc || "Voce") + ": " + ((Number(r.dare) || 0) > 0 ? "€ " + e(r.dare) : "già versati € " + e(r.avere)));
+  return "Ciao! Sono dello Sci Club Limone. Il conto di " + cap(nome) + " è di € " + e(tot) + " da versare:\n" + L.join("\n") + "\nPuoi darmeli quando ci vediamo. Grazie mille!";
+}
 // ==PURE-END==
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -772,6 +778,49 @@ async function pdfTutti(){
   if(!lista.length){ $("cvMsg").textContent = "Nessun conto con voci da stampare."; return; }
   try{ $("cvMsg").textContent = (await consegnaPdf(pdfEstratti(lista, "Sci Club Limone"), "Estratti-conto-" + nomeFile(lista[0].stagione) + ".pdf")) + " (" + lista.length + " atleti, uno per pagina)"; }
   catch(e){ $("cvMsg").textContent = "PDF non riuscito."; }
+}
+// =============== SOLLECITI WHATSAPP ===============
+function sollNumero(t){ const n = String(t || "").replace(/[^\d+]/g, ""); return n.startsWith("+") ? n.slice(1) : n.startsWith("00") ? n.slice(2) : "39" + n; }
+function sollDebitori(solo){
+  aggiornaIscrizioni();
+  return tuttiConti().filter(p => !solo || chiave(p) === solo).map(p => ({ p, d:datiEstratto(p) })).filter(x => x.d.tot > 0).sort((a, c) => c.d.tot - a.d.tot);
+}
+function sollRender(solo){
+  const box = $("sollLista"); if(!box) return;
+  const L = sollDebitori(solo), b = ponte(), inv = (b.sollecitati && b.sollecitati()) || {};
+  if(!L.length){ box.innerHTML = '<div style="padding:14px; color:var(--ink-soft);">Nessuno deve versare niente ✅</div>'; return; }
+  box.innerHTML = L.map((x, i) => {
+    const gen = (b.genitori && !x.p.esterno) ? (b.genitori(x.p) || []) : [], k = chiave(x.p), gia = inv[k];
+    const btns = gen.map((g, j) => '<button data-sw="' + i + '|' + j + '" class="bk-btn sec" style="width:auto; padding:8px 12px; margin:6px 6px 0 0; color:#128C7E;">💬 ' + esc(String(g.nome || "Genitore").split(" ")[0]) + '</button>').join("")
+      + '<button data-sc="' + i + '" class="bk-btn sec" style="width:auto; padding:8px 12px; margin:6px 6px 0 0;">📋 Copia</button>';
+    return '<div style="padding:12px; border-top:1px solid var(--border);"><div style="display:flex; justify-content:space-between; gap:8px; font-weight:800;"><span>' + esc(nomeCompleto(x.p)) + '</span><span style="color:#B42318;">' + eur(x.d.tot) + '</span></div>'
+      + '<div style="font-size:12.5px; color:var(--ink-soft); margin-top:2px;">' + (gen.length ? "" : "nessun genitore con numero in Rubrica") + (gia ? (gen.length ? "" : " · ") + "ultimo sollecito " + new Date(gia).getDate() + "/" + (new Date(gia).getMonth() + 1) : "") + '</div>' + btns + '</div>';
+  }).join("");
+}
+function sollApri(solo){
+  let ov = $("sollOverlay");
+  if(ov) ov.remove();
+  ov = document.createElement("div"); ov.id = "sollOverlay";
+  ov.style.cssText = "position:fixed; inset:0; z-index:9000; background:rgba(15,23,42,.55); display:flex; align-items:flex-end; justify-content:center;";
+  ov.innerHTML = '<div style="background:#fff; width:100%; max-width:560px; max-height:88vh; overflow:auto; border-radius:18px 18px 0 0;"><div style="display:flex; justify-content:space-between; align-items:center; padding:14px 14px 8px; position:sticky; top:0; background:#fff;"><b style="font-size:16px;">📨 Solleciti Dare/Avere</b><button id="sollChiudi" class="bk-btn sec" style="width:auto; padding:6px 12px; margin:0;">Chiudi</button></div><div style="padding:0 14px 6px; font-size:12.5px; color:var(--ink-soft);">Chi ha un saldo da versare. Tocca il nome del genitore: si apre WhatsApp con il messaggio già scritto, tu premi solo Invia.</div><div id="sollLista"></div><div style="height:18px;"></div></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener("click", async e => {
+    if(e.target === ov || e.target.id === "sollChiudi"){ ov.remove(); return; }
+    const w = e.target.closest("[data-sw]"), c = e.target.closest("[data-sc]");
+    const L = sollDebitori(solo), b = ponte();
+    if(w){
+      const [i, j] = w.dataset.sw.split("|").map(Number), x = L[i]; if(!x) return;
+      const g = (b.genitori(x.p) || [])[j]; if(!g) return;
+      window.open("https://wa.me/" + sollNumero(g.tel) + "?text=" + encodeURIComponent(testoSollecito(x.p.nome, x.d.righe, x.d.tot)), "_blank");
+      if(b.segnaSollecitato) b.segnaSollecitato(chiave(x.p));
+      sollRender(solo);
+    } else if(c){
+      const x = L[Number(c.dataset.sc)]; if(!x) return;
+      const ok = await copiaTesto(testoSollecito(x.p.nome, x.d.righe, x.d.tot));
+      c.textContent = ok ? "✅ Copiato" : "Copia non riuscita";
+    }
+  });
+  sollRender(solo);
 }
 async function copiaElenco(){
   const ok = await copiaTesto(csv(items.filter(x => !x.del)));
@@ -1353,6 +1402,7 @@ function creaUI(){
     + '<div id="cvDiag"></div>'
     + '<div style="display:flex; gap:8px;"><button id="cvLogBtn" class="bk-btn sec" style="flex:1;">📜 Modifiche</button><button id="cvCopia" class="bk-btn sec" style="flex:1;">📋 Copia i saldi</button></div>'
     + '<button id="cvPdfTutti" class="bk-btn sec" style="margin-top:8px;">📄 Estratti conto PDF di tutti</button>'
+    + '<button id="cvSolleciti" class="bk-btn" style="margin-top:8px;">📨 Solleciti su WhatsApp</button>'
     + '<div id="cvMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:18px; margin-top:6px; line-height:1.4;"></div></div>'
     + '<div id="cvScheda" style="display:none;">'
     + '<button id="cvIndietro" class="bk-btn sec" style="margin:0 0 10px;">← Elenco atleti</button>'
@@ -1361,6 +1411,7 @@ function creaUI(){
     + '<div id="cvPagBox" style="display:flex; gap:8px; margin-top:10px;"><button id="cvAcconto" class="bk-btn sec" style="margin:0; flex:1;">💶 Ha dato un acconto</button><button id="cvSaldato" class="bk-btn" style="margin:0; flex:1; background:#1E8E4E;">✅ Segna saldato</button></div>'
     + '<div id="cvPagMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); min-height:16px; margin-top:6px; line-height:1.4;"></div>'
     + '<button id="cvPdf" class="bk-btn" style="margin-top:10px;">📄 Estratto conto in PDF</button><div id="cvPdfMsg" style="font-size:13px; font-weight:700; color:var(--blue-dark); margin-top:6px;"></div>'
+    + '<button id="cvSollScheda" class="bk-btn sec" style="margin-top:8px;">📨 Sollecita su WhatsApp</button>'
     + '<div id="cvForm" style="background:#fff; border:1px solid var(--border); border-radius:14px; padding:12px; margin-top:14px;">'
     + '<div id="cvFormTit" style="font-weight:800; margin-bottom:8px;">Nuova voce</div>'
     + '<input id="cvDesc" placeholder="Descrizione (es. Acquisto attacco Marker)" style="' + campo + ' margin-bottom:8px;">'
@@ -1402,6 +1453,8 @@ function creaUI(){
   $("cvCerca").addEventListener("input", e => { cCerca = e.target.value; cDisegnaElenco(); });
   $("cvCopia").addEventListener("click", cCopiaSaldi);
   $("cvPdf").addEventListener("click", pdfScheda); $("cvPdfTutti").addEventListener("click", pdfTutti);
+  $("cvSolleciti").addEventListener("click", () => sollApri(""));
+  $("cvSollScheda").addEventListener("click", () => { if(cSel) sollApri(cSel); });
   $("cvFixBtn").addEventListener("click", cCorreggiSpeculari);
   $("cvImpBtn").addEventListener("click", () => { const b = $("cvImpBox"); b.style.display = b.style.display === "none" ? "" : "none"; });
   $("cvImpFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = () => { $("cvImpTxt").value = String(r.result || ""); impControlla(); }; r.readAsText(f, "utf-8"); });

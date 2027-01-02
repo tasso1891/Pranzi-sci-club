@@ -22,8 +22,14 @@ ok(vIndex && vIndex === vDare && vIndex === vReg, "Versioni dei file diverse: in
 const src = leggi("dare-avere.js");
 const a = src.indexOf("// ==PURE-START=="), b = src.indexOf("// ==PURE-END==");
 ok(a >= 0 && b > a, "Nel file dare-avere.js manca la parte dei calcoli (PURE-START/PURE-END)");
-const L = new Function(src.slice(a, b) + "\nreturn { conto, creaVoci, aggiornaVoci, ricollegaVoci, segnaCancellata, importo, tondo, normK, iscrizioniPerAtleta };")();
+const L = new Function(src.slice(a, b) + "\nreturn { conto, creaVoci, aggiornaVoci, ricollegaVoci, segnaCancellata, importo, tondo, normK, iscrizioniPerAtleta, testoSollecito };")();
 const { conto, creaVoci, segnaCancellata, importo, tondo, normK, iscrizioniPerAtleta } = L;
+
+// testo del sollecito WhatsApp
+{
+  const t = L.testoSollecito("MARIO", [{ desc: "Pranzi", dare: 39, avere: 0 }, { desc: "Acconto", dare: 0, avere: 10.5 }], 28.5);
+  ok(t.includes("Mario") && t.includes("€ 28,5 da versare") && t.includes("• Pranzi: € 39") && t.includes("già versati € 10,5"), "Testo del sollecito: " + t);
+}
 
 const giorni = n => { const o = {}; for(let i = 1; i <= n; i++) o["2027-01-" + String(i).padStart(2, "0")] = 1; return o; };
 const atleta = (extra) => Object.assign({ cognome: "Rossi", nome: "Mario", attendance: {}, pagato: 0, accGare: [], skiLog: [] }, extra || {});

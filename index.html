@@ -274,6 +274,7 @@
       </div>
       <div id="homeCercaRis" style="display:none; background:#fff; border:1px solid var(--border); border-radius:14px; margin-top:8px; overflow:hidden;"></div>
       <button id="vcBtn" class="reset-btn" style="width:100%; justify-content:center; margin-top:8px; padding:11px 0; font-size:14px; font-weight:700; color:var(--blue-dark);">🎤 Detta un comando</button>
+      <div id="dfBox" style="display:none; margin-top:10px; background:#fff; border:1px solid var(--border); border-radius:14px; overflow:hidden;"></div>
     </div>
     <button class="home-btn" data-go="registra"><span class="ico">🍽️</span><b>Pranzi</b><small>presenze e resoconto</small></button>
     <button class="home-btn" data-go="persone"><span class="ico">🧒</span><b>Atleti</b><small>versamenti, gruppo, anno</small></button>
@@ -691,7 +692,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Comandi a voce + trasferte e Dare/Avere</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Solleciti Dare/Avere</div>
 </div>
 
 <div class="savebar">
@@ -1942,7 +1943,7 @@ function render(){
     } else b.style.display = "none";
   }
   document.querySelector(".footer").style.display = inHome ? "" : "none";
-  if(currentView==="home"){ renderHomeStagioni(); }
+  if(currentView==="home"){ renderHomeStagioni(); if(typeof renderDaFare === "function") renderDaFare(); }
   else if(currentView==="registra") renderRegisterList();
   else if(currentView==="persone"){ renderChips(); renderPeopleList(); }
   else if(currentView==="giorni") renderDaysList();
@@ -4537,6 +4538,7 @@ function mergeState(b, l, r){
   if(JSON.stringify(l.calPdf) !== JSON.stringify(b.calPdf)) out.calPdf = l.calPdf;
   Object.keys(l.arch || {}).forEach(k=>{ out.arch = out.arch || {}; if(!out.arch[k]) out.arch[k] = l.arch[k]; });
   { const bi = b.linkInviati || {}, li = l.linkInviati || {}; out.linkInviati = out.linkInviati || {}; Object.keys(li).forEach(k=>{ if(bi[k]!==li[k]) out.linkInviati[k] = li[k]; }); }
+  { const bi = b.solleciti || {}, li = l.solleciti || {}; out.solleciti = out.solleciti || {}; Object.keys(li).forEach(k=>{ if(bi[k]!==li[k]) out.solleciti[k] = li[k]; }); }
   { const bl = b.link || {}, ll = l.link || {}; out.link = out.link || {}; Object.keys(ll).forEach(k=>{ if(bl[k]!==ll[k]) out.link[k] = ll[k]; }); }
   return JSON.stringify(out);
 }
@@ -4694,7 +4696,9 @@ onAuthStateChanged(auth, async u=>{
   });
 });
 </script>
-<script>window.pranziApp = { people: function(){ return people; }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; },
+<script>window.pranziApp = { people: function(){ return people; }, genitori: function(p){ try{ return lkGenitori(p).map(function(c){ return { nome:c.nome, tel:c.tel }; }); }catch(e){ return []; } },
+  sollecitati: function(){ return appState.solleciti || {}; },
+  segnaSollecitato: function(k){ if(!appState.solleciti) appState.solleciti = {}; appState.solleciti[k] = new Date().toISOString(); saveData(); }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; },
   stagioni: function(){ return seasons.map(function(x){ return { id:x.id, label:x.label }; }); },
   datiStagione: function(id){
     var ultima = seasons.length > 0 && id === seasons[seasons.length - 1].id, a = (appState.arch || {})[id] || {};
@@ -4711,7 +4715,7 @@ onAuthStateChanged(auth, async u=>{
 <script type="module" src="dare-avere.js"></script>
 <script>
 // Controllo «file di versioni diverse»: index.html, dare-avere.js e registro-modifiche.js devono avere la stessa versione.
-window.APP_VER = "2027-01-02b";
+window.APP_VER = "2027-01-02c";
 window.versioniFile = function(){
   const v = { "index.html": window.APP_VER, "dare-avere.js": window.DARE_AVERE_VER || null, "registro-modifiche.js": window.REGISTRO_VER || null };
   const online = navigator.onLine;
@@ -4981,6 +4985,50 @@ function vcInterpreta(testo, persone, oggiFn){
     });
   }
 })();
+// ---- «Da fare oggi»: riepilogo in home, in sola lettura (non cambia nessun dato) ----
+function dfElenco(){
+  const oggi = todayISO(0), tra = n => todayISO(n), righe = [];
+  const quando = d => { const x = parseDate(d); return DAYS_IT[x.getDay()] + " " + x.getDate() + " " + MONTHS_IT[x.getMonth()]; };
+  // 1) pranzi: chi deve versare e chi sta finendo il credito
+  const debiti = [], pochi = [];
+  people.forEach(p=>{
+    const res = Math.round(((p.pagato || 0) - pastiConsumati(p) * PREZZO_PASTO) * 100) / 100;
+    const nm = p.cognome + " " + p.nome;
+    if(res < 0) debiti.push({ nm, v:-res });
+    else if((p.pagato || 0) > 0 && res < 2 * PREZZO_PASTO) pochi.push({ nm, v:res });
+  });
+  debiti.sort((a,b)=>b.v - a.v); pochi.sort((a,b)=>a.v - b.v);
+  const chips = (L, txt) => L.slice(0, 8).map(x=>'<button data-dfp="' + encodeURIComponent(x.nm) + '" style="margin:4px 6px 0 0; padding:6px 10px; border-radius:999px; border:1px solid var(--border); background:#F7F9FC; font-size:12.5px; font-weight:700;">' + esc(x.nm) + " · € " + String(x.v).replace(".", ",") + "</button>").join("") + (L.length > 8 ? '<span style="font-size:12px; color:var(--ink-soft);"> e altri ' + (L.length - 8) + "</span>" : "");
+  if(debiti.length) righe.push({ ic:"💶", t:debiti.length + (debiti.length === 1 ? " atleta deve" : " atleti devono") + " versare i pranzi", s:"In tutto € " + String(Math.round(debiti.reduce((t,x)=>t + x.v, 0) * 100) / 100).replace(".", ","), extra:chips(debiti), go:"persone" });
+  if(pochi.length) righe.push({ ic:"🍽️", t:pochi.length + (pochi.length === 1 ? " atleta ha" : " atleti hanno") + " il credito quasi finito", s:"Meno di 2 pasti (€ " + (2 * PREZZO_PASTO) + ") rimasti", extra:chips(pochi), go:"persone" });
+  // 2) gare nei prossimi 7 giorni
+  (gareLive() || []).filter(g=>g.d && g.d >= oggi && g.d <= tra(7)).sort((a,b)=>a.d < b.d ? -1 : 1).forEach(g=>righe.push({ ic:"🏁", t:g.titolo || "Gara", s:quando(g.d) + (g.d === oggi ? " · oggi" : ""), go:"gare" }));
+  // 3) trasferte nei prossimi 14 giorni
+  trLista().filter(t=>t.data && t.data >= oggi && t.data <= tra(14)).sort((a,b)=>a.data < b.data ? -1 : 1).forEach(t=>{
+    const vie = (t.vengono || []).length, pag = (t.paganti || []).length;
+    righe.push({ ic:"🚌", t:t.nome || "Trasferta", s:quando(t.data) + " · " + pag + (pag === 1 ? " ha pagato" : " hanno pagato") + (vie ? " su " + vie + " che vengono" : ""), go:"trasferte" });
+  });
+  // 4) sondaggi aperti
+  soLista().filter(q=>q.aperto !== false).forEach(q=>righe.push({ ic:"📣", t:"Sondaggio aperto: " + (q.titolo || ""), s:"Chiudilo quando hai tutte le risposte", go:"sondaggi" }));
+  // 5) backup
+  const gg = bkGiorni();
+  if(gg === null || gg >= 30) righe.push({ ic:"💾", t:"Fai un backup dell'app", s:gg === null ? "Mai fatto su questo telefono" : "Ultimo: " + gg + " giorni fa", bk:true });
+  return righe;
+}
+function renderDaFare(){
+  const box = document.getElementById("dfBox"); if(!box) return;
+  if(vistaArchivio() || !people.length){ box.style.display = "none"; return; }
+  let r = []; try{ r = dfElenco(); }catch(e){ box.style.display = "none"; return; }
+  box.style.display = "";
+  const riga = (x, i)=>'<div style="padding:10px 12px;' + (i ? " border-top:1px solid var(--border);" : "") + '"><button ' + (x.bk ? 'data-dfbk="1"' : 'data-dfgo="' + x.go + '"') + ' style="display:flex; width:100%; gap:10px; align-items:center; text-align:left; background:none; border:none; padding:0;"><span style="font-size:20px;">' + x.ic + '</span><span style="flex:1; min-width:0;"><b style="display:block; font-size:14px;">' + esc(x.t) + '</b><small style="color:var(--ink-soft);">' + esc(x.s) + "</small></span></button>" + (x.extra ? '<div style="margin-top:2px;">' + x.extra + "</div>" : "") + "</div>";
+  box.innerHTML = '<div style="padding:10px 12px 6px; font-size:13px; font-weight:800; color:var(--blue-dark);">📋 Da fare oggi</div>' + (r.length ? r.map(riga).join("") : '<div style="padding:4px 12px 12px; font-size:13.5px; color:var(--ink-soft);">Tutto a posto ✅ Niente da segnalare.</div>');
+}
+document.getElementById("dfBox").addEventListener("click", e=>{
+  const p = e.target.closest("[data-dfp]"), g = e.target.closest("[data-dfgo]"), b = e.target.closest("[data-dfbk]");
+  if(p) hcVai("per|" + p.dataset.dfp);
+  else if(g) setTab(g.dataset.dfgo);
+  else if(b) document.getElementById("bkBtn").click();
+});
 </script>
 </body>
 </html>
