@@ -112,7 +112,7 @@ def costruisci(stato, log):
 
     testo = []
     for s in stato.get("seasons", [])[-1:]:   # solo la stagione corrente (la copia JSON le contiene tutte)
-        persone = sorted(stato.get("data", {}).get(s["id"], []), key=lambda p: (p.get("cognome", ""), p.get("nome", "")))
+        persone = sorted([q for q in stato.get("data", {}).get(s["id"], []) if q.get("gruppo") != "allenatori"], key=lambda p: (p.get("cognome", ""), p.get("nome", "")))
         if not persone: continue
         lab = s.get("label", s["id"]).replace("/", "-")
         riep, pranzi, vers, ski, accg = [], [], [], [], []

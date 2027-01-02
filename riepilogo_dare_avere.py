@@ -146,7 +146,7 @@ def conti(stato, dati):
     """Per ogni atleta (stagione corrente) e per gli esterni: righe e totali."""
     if not stato.get("seasons"): return []
     st = stato["seasons"][-1]["id"]
-    persone = list((stato.get("data") or {}).get(st, []))
+    persone = [q for q in (stato.get("data") or {}).get(st, []) if q.get("gruppo") != "allenatori"]   # gli allenatori mangiano gratis
     chiavi = {norm_k("%s %s" % (p.get("cognome", ""), p.get("nome", ""))) for p in persone}
     for e in dati.get("esterni") or []:
         if e and e.get("nome") and norm_k(e["nome"]) not in chiavi:

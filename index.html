@@ -258,6 +258,7 @@
   <div class="stats" id="statsBox">
     <div class="stat"><div class="num" id="statPasti">0</div><div class="lbl">pasti totali</div></div>
     <div class="stat"><div class="num" id="statPagato">€0</div><div class="lbl">incassato</div></div>
+    <div class="stat" id="statAllenBox" style="display:none;"><div class="num" id="statAllen">0</div><div class="lbl">allenatori</div></div>
     <div class="stat" id="statDsBox" style="cursor:pointer;"><div class="num" id="statDaSistemare">0</div><div class="lbl">da sistemare ›</div></div>
   </div>
 </header>
@@ -695,7 +696,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Allenatori nei pranzi</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Allenatori gratis</div>
 </div>
 
 <div class="savebar">
@@ -789,6 +790,7 @@ let seasons = appState.seasons;
 let currentSeasonId = DEFAULT_SEASON.id;
 
 // --- business logic: auto status based on pasti pagati (pagato/13) vs pasti consumati ---
+function eAllenatore(p){ return p && p.gruppo === "allenatori"; }
 function pastiConsumati(p){ return Object.keys(p.attendance).filter(d=>p.attendance[d]===1).length; }
 function pastiPagati(p){ return Math.floor((p.pagato||0)/PREZZO_PASTO); }
 function skiTot(p){ return (p.skiLog||[]).reduce((t,x)=>t+(Number(x.eur)||0),0); }
@@ -800,6 +802,7 @@ function skiHtmlFor(p){
     + L.map(x=>`<div class="present-day-row"><span class="lbl">${skiText(x)}</span><button class="rm" data-skirm="${p.id}|${x.id}" title="Rimuovi (correggi errore)">✕</button></div>`).join("");
 }
 function personStatus(p){
+  if(eAllenatore(p)) return { code:"OK", label:"Allenatore", detail:"Allenatore: mangia gratis" };
   const consumati = pastiConsumati(p);
   // lo Ski room è a parte: non si scala dai pasti (i 130 €) né dall'acconto gare
   const saldo = (p.pagato||0) - consumati*PREZZO_PASTO;
@@ -1400,8 +1403,8 @@ function pianoNuovaStagione(label){
     if(a && taglio && a < taglio) escono.push(p);
     else { restano.push(p); if(!a) senzaAnno.push(p); }
   });
-  const credito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO > 0);
-  const debito = src.filter(p=>(p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO < 0);
+  const credito = src.filter(p=>!eAllenatore(p) && (p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO > 0);
+  const debito = src.filter(p=>!eAllenatore(p) && (p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO < 0);
   const somma = L => L.reduce((t,p)=>t + Math.abs((p.pagato||0) - pastiConsumati(p)*PREZZO_PASTO), 0);
   const usciti = new Set(escono.map(p=>normNome(p.cognome + " " + p.nome)));
   const contattiVia = (appState.rubrica || []).filter(c=>{ const bb = rbBambini(c); return bb.length && bb.every(b=>usciti.has(normNome(b))); });
@@ -1571,8 +1574,9 @@ function addPerson(cognome, nome, anno, allen){
 }
 
 function computeSummary(){
-  const totalPasti = people.reduce((s,p)=>s+pastiConsumati(p),0);
-  const totalPagato = people.reduce((s,p)=>s+(p.pagato||0),0);
+  const totalPasti = people.filter(p=>!eAllenatore(p)).reduce((s,p)=>s+pastiConsumati(p),0);
+  const totalPagato = people.filter(p=>!eAllenatore(p)).reduce((s,p)=>s+(p.pagato||0),0);
+  const pastiAllen = people.filter(eAllenatore).reduce((s,p)=>s+pastiConsumati(p),0);
   let daPagare=0, daRicaricare=0;
   people.forEach(p=>{
     const st = personStatus(p).code;
@@ -1582,6 +1586,8 @@ function computeSummary(){
   document.getElementById("statPasti").textContent = totalPasti;
   document.getElementById("statPagato").textContent = "€"+totalPagato;
   document.getElementById("statDaSistemare").textContent = daPagare+daRicaricare;
+  document.getElementById("statAllen").textContent = pastiAllen;
+  document.getElementById("statAllenBox").style.display = people.some(eAllenatore) ? "" : "none";
   return { daPagare, daRicaricare };
 }
 
@@ -1645,7 +1651,7 @@ function renderPeopleList(){
           <div class="avatar">${initials(p.cognome,p.nome)}</div>
           <div class="name-block">
             <div class="name">${p.cognome} ${p.nome}</div>
-            <div class="sub">${consumati} pasti · €${p.pagato}${skiTot(p)?` · ski €${skiTot(p)}`:""}${gruppoDi(p)?` · ${GRUPPO_NOME[gruppoDi(p)]}${annoDi(p)?" "+annoDi(p):""}`:""}</div>
+            <div class="sub">${consumati} pasti${eAllenatore(p)?" · allenatore (gratis)":` · €${p.pagato}`}${skiTot(p)?` · ski €${skiTot(p)}`:""}${gruppoDi(p)?` · ${GRUPPO_NOME[gruppoDi(p)]}${annoDi(p)?" "+annoDi(p):""}`:""}</div>
           </div>
           <div class="badge ${st.code}">${st.label}</div>
           <svg class="chevron ${isOpen?"open":""}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
@@ -1801,8 +1807,9 @@ function renderRegisterList(){
     c.classList.toggle("on", L.length>0 && L.every(p=>p.attendance[registerDate]===1));
     c.disabled = L.length===0;
   });
-  const presentCount = people.filter(p=>p.attendance[registerDate]===1).length;
-  document.getElementById("dayTotalCount").textContent = presentCount;
+  const presentCount = people.filter(p=>!eAllenatore(p) && p.attendance[registerDate]===1).length;
+  const presentAllen = people.filter(p=>eAllenatore(p) && p.attendance[registerDate]===1).length;
+  document.getElementById("dayTotalCount").innerHTML = presentCount + (presentAllen ? ' <span style="font-size:.55em; font-weight:700; opacity:.9;">+' + presentAllen + (presentAllen===1?" allenatore":" allenatori") + '</span>' : "");
   document.getElementById("dayTotalLabel").textContent = `iscritti · ${fmtFull(registerDate)}`;
 
   const container = document.getElementById("registerList");
@@ -1818,7 +1825,7 @@ function renderRegisterList(){
         <div class="avatar">${initials(p.cognome,p.nome)}</div>
         <div class="name-block">
           <div class="name">${p.cognome} ${p.nome}</div>
-          <div class="sub">${consumati} pasti totali</div>
+          <div class="sub">${consumati} pasti totali${eAllenatore(p)?" · allenatore (gratis)":""}</div>
         </div>
         <div class="check-circle">${present?checkIcon():""}</div>
       </button>
@@ -4700,7 +4707,7 @@ onAuthStateChanged(auth, async u=>{
   });
 });
 </script>
-<script>window.pranziApp = { people: function(){ return people; }, genitori: function(p){ try{ return lkGenitori(p).map(function(c){ return { nome:c.nome, tel:c.tel }; }); }catch(e){ return []; } },
+<script>window.pranziApp = { people: function(){ return people.filter(function(p){ return p.gruppo !== "allenatori"; }); }, genitori: function(p){ try{ return lkGenitori(p).map(function(c){ return { nome:c.nome, tel:c.tel }; }); }catch(e){ return []; } },
   sollecitati: function(){ return appState.solleciti || {}; },
   segnaSollecitato: function(k){ if(!appState.solleciti) appState.solleciti = {}; appState.solleciti[k] = new Date().toISOString(); saveData(); }, stagione: function(){ return currentSeasonId; }, prezzo: function(){ return PREZZO_PASTO; },
   stagioni: function(){ return seasons.map(function(x){ return { id:x.id, label:x.label }; }); },
