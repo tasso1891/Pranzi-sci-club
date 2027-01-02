@@ -1,0 +1,19 @@
+name: Tieni attivo
+on:
+  schedule:
+    - cron: "20 5 1,15 * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  attivo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "Ultimo controllo: $(date -u +%F)" > attivo.txt
+          git config user.name "tieni-attivo"
+          git config user.email "tieni-attivo@users.noreply.github.com"
+          git add attivo.txt
+          git commit -m "Tieni attivo il repository" || exit 0
+          git push
