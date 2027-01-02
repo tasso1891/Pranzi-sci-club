@@ -258,7 +258,7 @@
   <div class="stats" id="statsBox">
     <div class="stat"><div class="num" id="statPasti">0</div><div class="lbl">pasti totali</div></div>
     <div class="stat"><div class="num" id="statPagato">€0</div><div class="lbl">incassato</div></div>
-    <div class="stat" id="statAllenBox" style="display:none;"><div class="num" id="statAllen">0</div><div class="lbl">allenatori</div></div>
+    <div class="stat" id="statAllenBox" style="display:none;"><div class="num" id="statAllen">0</div><div class="lbl">bambini per allenatore</div></div>
     <div class="stat" id="statDsBox" style="cursor:pointer;"><div class="num" id="statDaSistemare">0</div><div class="lbl">da sistemare ›</div></div>
   </div>
 </header>
@@ -696,7 +696,7 @@
   <button class="reset-btn" id="mlBtn" style="margin-right:8px;">✉️ Mail</button>
   <button class="reset-btn" id="stBtn" style="margin-right:8px;">🩺 Stato</button>
   <button class="reset-btn" id="logoutBtn" style="margin-right:8px;">⎋ Esci</button>
-  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Allenatori nei giorni</div>
+  <div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:10px;">Versione 2 gen · Media bambini/allenatori</div>
 </div>
 
 <div class="savebar">
@@ -1586,7 +1586,7 @@ function computeSummary(){
   document.getElementById("statPasti").textContent = totalPasti;
   document.getElementById("statPagato").textContent = "€"+totalPagato;
   document.getElementById("statDaSistemare").textContent = daPagare+daRicaricare;
-  document.getElementById("statAllen").textContent = pastiAllen;
+  document.getElementById("statAllen").textContent = pastiAllen > 0 ? (Math.round(totalPasti / pastiAllen * 100) / 100).toFixed(2).replace(".", ",") : "–";
   document.getElementById("statAllenBox").style.display = people.some(eAllenatore) ? "" : "none";
   return { daPagare, daRicaricare };
 }
